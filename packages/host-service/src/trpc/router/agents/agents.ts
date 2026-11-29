@@ -10,6 +10,7 @@ import {
 	envOverlayPrefix,
 	sanitizePromptForPty,
 } from "@superset/shared/agent-prompt-launch";
+import { upgradeGeminiPreset } from "@superset/shared/gemini-terminal";
 import { TRPCError } from "@trpc/server";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -72,7 +73,7 @@ function parseEnv(value: string): Record<string, string> {
 function rowToConfig(
 	row: typeof hostAgentConfigs.$inferSelect,
 ): ResolvedHostAgentConfig {
-	return {
+	return upgradeGeminiPreset({
 		id: row.id,
 		presetId: row.presetId,
 		label: row.label,
@@ -81,7 +82,7 @@ function rowToConfig(
 		promptTransport: row.promptTransport as "argv" | "stdin",
 		promptArgs: parseArgv(row.promptArgsJson),
 		env: parseEnv(row.envJson),
-	};
+	});
 }
 
 /**

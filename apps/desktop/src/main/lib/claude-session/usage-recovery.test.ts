@@ -1,6 +1,10 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import type { ClaudeStreamEvent } from "../../../shared/claude-session/events";
+import {
+	type ClaudeStreamEvent,
+	parseLiveStreamLine,
+} from "../../../shared/claude-session/events";
+import { buildTimeline } from "../../../shared/claude-session/timeline";
 import { USAGE_CONTINUE_MESSAGE } from "../../../shared/usage-recovery";
 import type { ClaudeSessionOptions, ClaudeSessionTransport } from "./transport";
 
@@ -328,4 +332,96 @@ test("a manual message during reconnection cancels the automatic continuation", 
 	await expect(continuation).rejects.toThrow("canceled");
 	expect(transports[1]?.sent).toEqual(["New direction from the user"]);
 	expect(manager.usageRecovery.get("pane")).toBeNull();
+});
+
+test("reattaching to two live Claude panes preserves each turn's clock through steering and a fresh turn", () => {
+	const { manager, transport } = fixture();
+	manager.start("other", { cwd: "/fixture/other" });
+	using clock = spyOn(Date, "now").mockReturnValue(10_000);
+	const replay = (key: string) => buildTimeline(manager.getBufferedEvents(key));
+	manager.send("pane", "First request");
+	clock.mockReturnValue(27_000);
+	manager.send("other", "Second request");
+	clock.mockReturnValue(50_000);
+	manager.send("pane", "Check one more thing");
+	expect(replay("pane").workingSince).toBe(10_000);
+	expect(replay("other").workingSince).toBe(27_000);
+	expect(manager.getBufferedEvents("pane").at(-1)).toMatchObject({
+		type: "local_user_message",
+		at: 50_000,
+		turnStartedAt: 10_000,
+	});
+	transport.result();
+	expect(replay("pane").workingSince).toBeUndefined();
+	clock.mockReturnValue(60_000);
+	manager.send("pane", "New turn");
+	expect(replay("pane").workingSince).toBe(60_000);
+	expect(replay("other").workingSince).toBe(27_000);
+});
+
+test("a replay retains independent thought durations without buffering token deltas", () => {
+	const { manager, transport } = fixture();
+	using clock = spyOn(Date, "now").mockReturnValue(4_000);
+	const stream = (at: number, parent: string | null, event: object) => {
+		clock.mockReturnValue(at);
+		transport.emit(
+			"event",
+			parseLiveStreamLine(
+				JSON.stringify({
+					type: "stream_event",
+					parent_tool_use_id: parent,
+					event,
+				}),
+				at,
+			),
+		);
+	};
+	const start = {
+		type: "content_block_start",
+		index: 0,
+		content_block: { type: "thinking", thinking: "" },
+	};
+	const stop = { type: "content_block_stop", index: 0 };
+	stream(4_000, null, { type: "message_start", message: {} });
+	stream(5_000, null, start);
+	stream(7_000, "worker", start);
+	stream(8_000, "worker", {
+		type: "content_block_delta",
+		index: 0,
+		delta: { type: "thinking_delta", thinking: "Partial" },
+	});
+	stream(11_000, "worker", stop);
+	stream(17_000, null, stop);
+	for (const parent of ["worker", null]) {
+		transport.emit("event", {
+			type: "assistant",
+			uuid: parent ?? "root",
+			parent_tool_use_id: parent,
+			timestamp: new Date(20_000).toISOString(),
+			message: { content: [{ type: "thinking", thinking: "Final" }] },
+		});
+	}
+	const events = manager.getBufferedEvents("pane");
+	expect(
+		events.some(
+			(e) =>
+				e.type === "stream_event" && e.event.type === "content_block_delta",
+		),
+	).toBe(false);
+	const restored = buildTimeline(events);
+	expect(restored.workingSince).toBe(4_000);
+	expect(restored.items.filter((i) => i.kind === "thinking")).toMatchObject([
+		{
+			parentToolUseId: null,
+			startedAt: 5_000,
+			finishedAt: 17_000,
+			text: "Final",
+		},
+		{
+			parentToolUseId: "worker",
+			startedAt: 7_000,
+			finishedAt: 11_000,
+			text: "Final",
+		},
+	]);
 });

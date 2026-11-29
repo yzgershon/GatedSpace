@@ -7,11 +7,12 @@ import { createPortal } from "react-dom";
 import { useQuickOpenStore } from "renderer/commandPalette/ui/QuickOpen/quickOpenStore";
 import { CodexTurnReview } from "renderer/components/CodexSession/components/CodexTurnReview";
 import { CommandPalette } from "renderer/components/CommandPalette";
+import { useWorkspaceHostTarget } from "renderer/hooks/host-service/useWorkspaceHostUrl";
 import { useSkinTokens } from "renderer/hooks/useSkinTokens";
 import { useV2AgentConfigs } from "renderer/hooks/useV2AgentConfigs";
 import { useV2UserPreferences } from "renderer/hooks/useV2UserPreferences";
 import { useHotkey } from "renderer/hotkeys";
-import { resolveV2PresetIconKey } from "renderer/lib/preset-icon-key";
+import { nativePresetProvider } from "renderer/lib/preset-icon-key";
 import type { V2TerminalPresetRow } from "renderer/routes/_authenticated/providers/CollectionsProvider/dashboardSidebarLocal";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
 import {
@@ -357,7 +358,12 @@ function V2WorkspaceContent() {
 	useSendPageToSessionConsumer({ store: tools.store });
 	useFocusPaneIntentConsumer({ store: tools.store });
 	usePickElementConsumer({ store: tools.store });
-	const { data: agentConfigs } = useV2AgentConfigs(activeHostUrl);
+	const workspaceHost = useWorkspaceHostTarget(workspaceId);
+	const isRemote =
+		workspaceHost.status === "ready" && workspaceHost.kind === "remote";
+	const { data: agentConfigs } = useV2AgentConfigs(
+		isRemote ? workspaceHost.url : activeHostUrl,
+	);
 	const {
 		matchedPresets,
 		newTabPresets,
@@ -475,76 +481,33 @@ function V2WorkspaceContent() {
 	);
 	const closeQuickOpen = useQuickOpenStore((s) => s.close);
 	const openQuickOpenFor = useQuickOpenStore((s) => s.openFor);
-	/**
-	 * The agents bar runs presets, except for Claude, which opens the session
-	 * pane instead of a terminal.
-	 *
-	 * Only the AGENTS TOOLBAR routes through this. The + menu's Terminal submenu
-	 * passes executePreset directly, because a submenu under "Terminal" that
-	 * opened a session pane would be lying about what it does.
-	 *
-	 * Worth being precise about what this gives up. A preset is a multi-command
-	 * recipe with an execution mode and a cwd override; the session pane runs one
-	 * `claude`. For the shipped Claude preset those are the same thing, which is
-	 * why this is safe — but a Claude preset edited into several commands would
-	 * quietly lose the rest. If that ever happens, this is the line that did it.
-	 */
-	/**
-	 * Whether a preset has a session pane as well as a terminal.
-	 *
-	 * Only Claude does: the session pane renders `claude`'s stream-json as a
-	 * transcript, and no other agent emits it. Everything else is a terminal
-	 * either way, so offering the choice for those would be offering the same
-	 * thing twice.
-	 */
-	const canOpenAsPane = useCallback(
-		(preset: V2TerminalPresetRow) =>
-			["claude", "codex"].includes(
-				resolveV2PresetIconKey(preset, agentConfigs ?? []) ?? "",
-			),
-		[agentConfigs],
-	);
-
-	const runPresetOrSession = useCallback(
-		(preset: V2TerminalPresetRow, options?: PresetLaunchOptions) => {
-			if (canOpenAsPane(preset)) {
-				addSessionTab({
-					...options,
-					provider:
-						resolveV2PresetIconKey(preset, agentConfigs ?? []) === "codex"
-							? "codex"
-							: "claude",
-				});
-				return;
-			}
-			return executePreset(preset, options);
+	const sessionProvider = useCallback(
+		(preset: V2TerminalPresetRow) => {
+			const provider = nativePresetProvider(preset, agentConfigs ?? []);
+			return provider === "gemini" && isRemote ? undefined : provider;
 		},
-		[addSessionTab, canOpenAsPane, executePreset, agentConfigs],
+		[agentConfigs, isRemote],
 	);
-
-	/**
-	 * The same launch, with the shape named instead of assumed. The new-tab
-	 * launcher asks first for any preset `canOpenAsPane` covers.
-	 */
+	const canOpenAsPane = useCallback(
+		(preset: V2TerminalPresetRow) => Boolean(sessionProvider(preset)),
+		[sessionProvider],
+	);
 	const launchAgentAs = useCallback(
 		(
 			preset: V2TerminalPresetRow,
 			mode: "pane" | "terminal",
 			options?: PresetLaunchOptions,
 		) => {
-			if (mode === "pane") {
-				addSessionTab({
-					...options,
-					provider:
-						resolveV2PresetIconKey(preset, agentConfigs ?? []) === "codex"
-							? "codex"
-							: "claude",
-				});
-				return;
-			}
+			const provider = mode === "pane" && sessionProvider(preset);
+			if (provider) return addSessionTab({ ...options, provider });
 			return executePreset(preset, options);
 		},
-		[addSessionTab, executePreset, agentConfigs],
+		[addSessionTab, executePreset, sessionProvider],
+	);
+	const runPresetOrSession = useCallback(
+		(preset: V2TerminalPresetRow, options?: PresetLaunchOptions) =>
+			launchAgentAs(preset, "pane", options),
+		[launchAgentAs],
 	);
 
 	const handleQuickOpen = useCallback(

@@ -41,7 +41,7 @@ export type LauncherPaneData = Record<string, never>;
 // the timeline streams from the main-process transport keyed by pane id.
 export interface SessionPaneData {
 	/** Missing on saved Claude panes from earlier versions. */
-	provider?: "claude" | "codex";
+	provider?: "claude" | "codex" | "gemini";
 	/** Optional model override; omit for the CLI default. */
 	model?: string;
 	/** Resume an existing claude session id instead of starting fresh. */

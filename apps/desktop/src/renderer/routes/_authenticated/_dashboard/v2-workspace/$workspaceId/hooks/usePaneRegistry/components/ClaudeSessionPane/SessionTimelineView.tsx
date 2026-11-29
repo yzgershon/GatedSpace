@@ -171,16 +171,10 @@ function ThinkingBlock({
 	streaming: boolean;
 }) {
 	const [open, setOpen] = useState(false);
-	const startedAt = useRef(Date.now());
-	const [tookMs, setTookMs] = useState<number | null>(null);
-
-	// Freeze the duration the moment it stops streaming. The fold can't carry
-	// this — it's a pure function of the event list and has no clock — so the
-	// renderer times what it watched, then keeps the number.
-	useEffect(() => {
-		if (streaming || tookMs !== null) return;
-		setTookMs(Date.now() - startedAt.current);
-	}, [streaming, tookMs]);
+	const tookMs =
+		item.startedAt !== undefined && item.finishedAt !== undefined
+			? Math.max(0, item.finishedAt - item.startedAt)
+			: undefined;
 
 	return (
 		<Row state="prose">
@@ -195,13 +189,13 @@ function ThinkingBlock({
 						open && "rotate-90",
 					)}
 				/>
-				{streaming ? (
-					<WorkingIndicator startedAt={startedAt.current} phrase={false} />
+				{streaming && item.finishedAt === undefined ? (
+					<WorkingIndicator startedAt={item.startedAt} phrase={false} />
 				) : (
 					// Past tense with a duration, so a long pause is explained after the
 					// fact instead of just having felt long.
 					<span>
-						Thought{tookMs === null ? "" : ` for ${formatThought(tookMs)}`}
+						Thought{tookMs === undefined ? "" : ` for ${formatThought(tookMs)}`}
 					</span>
 				)}
 			</button>
@@ -1061,6 +1055,7 @@ function splitTurns(items: TimelineItem[]): Turn[] {
 
 export function SessionTimelineView({
 	timeline,
+	restoring,
 	navigationHost,
 	onInterrupt,
 	sessionKey,
@@ -1069,6 +1064,7 @@ export function SessionTimelineView({
 	onBeforeRevealHistory,
 }: {
 	timeline: SessionTimeline;
+	restoring?: boolean;
 	navigationHost?: HTMLElement | null;
 	sessionKey?: string;
 	scrollRef?: RefObject<HTMLElement | null>;
@@ -1123,15 +1119,7 @@ export function SessionTimelineView({
 		[timeline.drafts],
 	);
 
-	// The counter measures the whole turn, not the current gap in it. Held in a
-	// ref and stamped on the idle→streaming edge, so it survives the working line
-	// disappearing and coming back while text streams in between tool calls.
-	const turnStartRef = useRef(Date.now());
-	const wasStreamingRef = useRef(false);
 	const streaming = timeline.status === "streaming";
-	if (streaming && !wasStreamingRef.current) turnStartRef.current = Date.now();
-	wasStreamingRef.current = streaming;
-	const turnStartedAt = turnStartRef.current;
 
 	function renderConversation(
 		items: TimelineItem[],
@@ -1293,33 +1281,18 @@ export function SessionTimelineView({
 					) : null}
 				</div>
 			))}
-			{/*
-			 * The working line trails the conversation for the WHOLE time a turn is
-			 * running, including while text is streaming.
-			 *
-			 * It used to hide itself whenever a draft was arriving, on the theory
-			 * that streaming text is its own motion and two indicators read as two
-			 * things. In use that was worse: the line vanished and reappeared
-			 * several times per turn, and because the elapsed counter only shows
-			 * while the line does, the number appeared to jump around at random.
-			 * One indicator that stays put for the whole turn answers "is it still
-			 * going, and for how long" continuously, which is the only question
-			 * being asked.
-			 */}
-			{!conversation && streaming ? (
-				<div className={cn("flex items-baseline", turns.length > 0 && "mt-3")}>
+			{streaming && !restoring && !timeline.usageRecovery ? (
+				<div
+					className={cn(
+						"claude-working-row flex items-baseline",
+						!conversation && turns.length > 0 && "mt-3",
+					)}
+				>
 					<WorkingIndicator
-						startedAt={turnStartedAt}
-						className="min-w-0 flex-1 pl-8"
+						startedAt={timeline.workingSince}
+						className={conversation ? undefined : "min-w-0 flex-1 pl-8"}
 					/>
-					{statusLine === "rich" && onInterrupt ? (
-						/*
-						 * `[stop]`, in the reference's own shape: dim mono at the right
-						 * end of the working line, brackets and all. It reads as part of
-						 * the status rather than as a button parked next to it, which is
-						 * the point — the thing telling you a turn is running is the
-						 * natural place to end it.
-						 */
+					{!conversation && statusLine === "rich" && onInterrupt ? (
 						<button
 							type="button"
 							onClick={onInterrupt}

@@ -4,6 +4,8 @@
 	"private": true,
 	"type": "module",
 	"exports": {
+		"./gemini-terminal": "./src/gemini-terminal.ts",
+		"./gemini-terminal-runtime": "./src/gemini-terminal-runtime.ts",
 		"./constants": {
 			"types": "./src/constants.ts",
 			"default": "./src/constants.ts"

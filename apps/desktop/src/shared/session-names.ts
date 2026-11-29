@@ -1,4 +1,4 @@
-export type NamedSessionProvider = "claude" | "codex" | "terminal";
+export type NamedSessionProvider = "claude" | "codex" | "gemini" | "terminal";
 export interface SessionNameRef {
 	provider: NamedSessionProvider;
 	id?: string;

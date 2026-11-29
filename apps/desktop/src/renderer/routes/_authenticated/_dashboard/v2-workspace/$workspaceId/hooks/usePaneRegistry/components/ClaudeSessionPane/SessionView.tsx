@@ -20,7 +20,6 @@ import {
 import { SessionPermissionRequests } from "./SessionPermissionRequests";
 import { SessionTimelineView } from "./SessionTimelineView";
 import type { UsageLimits } from "./usage-limits";
-import { WorkingIndicator } from "./WorkingIndicator";
 
 interface SessionViewProps {
 	fast?: boolean;
@@ -256,6 +255,7 @@ export function SessionView({
 						) : (
 							<SessionTimelineView
 								timeline={timeline}
+								restoring={restoring}
 								navigationHost={conversation ? navigationHost : null}
 								onInterrupt={onInterrupt}
 								sessionKey={draftKey}
@@ -285,14 +285,6 @@ export function SessionView({
 					</button>
 				)}
 			</div>
-			{conversation &&
-				timeline.status === "streaming" &&
-				!restoring &&
-				!timeline.usageRecovery && (
-					<div className="claude-conversation-working">
-						<WorkingIndicator startedAt={timeline.workingSince} />
-					</div>
-				)}
 			{timeline.usageRecovery && draftKey && (
 				<ClaudeUsageRecovery
 					paneId={draftKey}

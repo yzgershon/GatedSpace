@@ -70,6 +70,40 @@ describe("agentConfigsRouter", () => {
 			expect(claude?.args).toEqual(["--permission-mode", "acceptEdits"]);
 		});
 
+		it("opens stock Gemini configurations with the Google account in new and existing profiles", async () => {
+			const caller = createCaller();
+			const gemini = (await caller.list()).find(
+				(row) => row.presetId === "gemini",
+			);
+			if (!gemini) throw new Error("Missing default Gemini preset");
+			expect(gemini).toMatchObject({
+				command: "gatedspace-gemini",
+				args: [],
+				promptArgs: ["-i"],
+			});
+			await caller.update({
+				id: gemini.id,
+				patch: {
+					command: "gemini",
+					args: ["--approval-mode=auto_edit"],
+					promptArgs: [],
+				},
+			});
+			expect(
+				(await caller.list()).find((row) => row.id === gemini.id),
+			).toMatchObject({
+				command: "gatedspace-gemini",
+				args: [],
+				promptArgs: ["-i"],
+			});
+			await caller.update({
+				id: gemini.id,
+				patch: { command: "my-gemini", args: ["--project", "school"] },
+			});
+			expect(
+				(await caller.list()).find((row) => row.id === gemini.id)?.command,
+			).toBe("my-gemini");
+		});
 		it("seeds Codex with its most permissive flag", async () => {
 			const caller = createCaller();
 			const result = await caller.list();

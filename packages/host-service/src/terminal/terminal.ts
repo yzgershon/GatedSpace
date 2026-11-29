@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { homedir } from "node:os";
+import { delimiter, isAbsolute, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { NodeWebSocket } from "@hono/node-ws";
+import { ensureGeminiTerminalLauncher } from "@superset/shared/gemini-terminal-runtime";
 import {
 	createScanState,
 	SHELLS_WITH_READY_MARKER,
@@ -137,6 +139,8 @@ interface RegisterWorkspaceTerminalRouteOptions {
 	 * the terminal (via its persisted binding) instead of a bare shell. */
 	terminalAgentStore?: TerminalAgentStore;
 }
+
+const geminiBins = new Set<string>();
 
 export function parseThemeType(
 	value: string | null | undefined,
@@ -1106,6 +1110,26 @@ export async function createTerminalSessionInternal({
 		}),
 		...envOverlay,
 	};
+
+	// Standalone hosts don't have Electron's agent setup. Expose the managed
+	// Google-account launcher there too, without blocking an ordinary shell.
+	if (!adoptOnly) {
+		const bin = join(supersetHomeDir || join(homedir(), ".superset"), "bin");
+		try {
+			if (!geminiBins.has(bin)) {
+				ensureGeminiTerminalLauncher(bin);
+				geminiBins.add(bin);
+			}
+			const pathKey =
+				Object.keys(ptyEnv).find((key) => key.toUpperCase() === "PATH") ??
+				"PATH";
+			const paths = (ptyEnv[pathKey] ?? "").split(delimiter);
+			if (!paths.includes(bin))
+				ptyEnv[pathKey] = [...paths, bin].filter(Boolean).join(delimiter);
+		} catch (error) {
+			console.warn("[terminal] Gemini launcher unavailable", error);
+		}
+	}
 
 	let daemon: DaemonClient;
 	let openResult: { pid: number };

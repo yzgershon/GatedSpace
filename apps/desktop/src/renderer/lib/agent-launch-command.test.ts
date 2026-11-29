@@ -62,6 +62,26 @@ describe("agent launch command helpers", () => {
 		]);
 	});
 
+	it("upgrades a stale stock Gemini terminal snapshot even when other agents are loaded", () => {
+		expect(
+			resolvePresetLaunchCommands(
+				{ agentId: "old-id", commands: ["gemini --approval-mode=auto_edit"] },
+				[agent],
+			),
+		).toEqual(["gatedspace-gemini"]);
+		expect(
+			resolvePresetLaunchCommands(
+				{ agentId: "old-id", commands: ["gemini --model custom"] },
+				[agent],
+			),
+		).toEqual(["gemini --model custom"]);
+		expect(
+			resolvePresetLaunchCommands(
+				{ agentId: "old-id", commands: ["gemini", "echo done"] },
+				[agent],
+			),
+		).toEqual(["gemini", "echo done"]);
+	});
 	it("falls back to snapshot commands when the linked agent is unavailable", () => {
 		expect(
 			resolvePresetLaunchCommands(

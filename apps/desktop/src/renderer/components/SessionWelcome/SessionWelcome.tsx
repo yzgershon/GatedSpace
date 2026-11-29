@@ -11,7 +11,7 @@ export function SessionWelcome({
 	onSuggest,
 	connecting = false,
 }: {
-	provider: "claude" | "codex";
+	provider: "claude" | "codex" | "gemini";
 	onSuggest: (text: string) => void;
 	connecting?: boolean;
 }) {
@@ -19,10 +19,17 @@ export function SessionWelcome({
 	return (
 		<div className="session-welcome">
 			{icon && (
-				<img src={icon} alt={provider === "codex" ? "Codex" : "Claude"} />
+				<img
+					src={icon}
+					alt={{ codex: "Codex", claude: "Claude", gemini: "Gemini" }[provider]}
+				/>
 			)}
 			<p>{connecting ? "Connecting…" : "Start a session"}</p>
-			<span>Ask to make changes or run /commands.</span>
+			<span>
+				{provider === "gemini"
+					? "What would you like to work on with Gemini?"
+					: "Ask to make changes or run /commands."}
+			</span>
 			<div className="session-starters">
 				{PROMPTS.map((prompt) => (
 					<button key={prompt} type="button" onClick={() => onSuggest(prompt)}>

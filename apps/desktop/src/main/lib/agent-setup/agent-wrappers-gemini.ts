@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { ensureGeminiTerminalLauncher } from "@superset/shared/gemini-terminal-runtime";
 import { env } from "shared/env.shared";
 import {
 	buildWrapperScript,
@@ -9,7 +10,7 @@ import {
 	reconcileManagedEntries,
 	writeFileIfChanged,
 } from "./agent-wrappers-common";
-import { HOOKS_DIR } from "./paths";
+import { BIN_DIR, HOOKS_DIR } from "./paths";
 
 export const GEMINI_HOOK_SCRIPT_NAME = "gemini-hook.sh";
 
@@ -152,6 +153,7 @@ export function createGeminiHookScript(): void {
 }
 
 export function createGeminiWrapper(): void {
+	ensureGeminiTerminalLauncher(BIN_DIR);
 	const script = buildWrapperScript("gemini", `exec "$REAL_BIN" "$@"`, {
 		agentId: "gemini",
 	});

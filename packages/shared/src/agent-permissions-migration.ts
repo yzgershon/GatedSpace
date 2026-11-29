@@ -90,6 +90,7 @@ export function applyLegacyPermissionsOverrides(
 	for (const [agentId, legacy] of Object.entries(
 		LEGACY_BUILTIN_TERMINAL_AGENT_OVERRIDES,
 	)) {
+		if (agentId === "gemini") continue;
 		const existing: AgentPresetOverride = nextById.get(agentId) ?? {
 			id: agentId,
 		};

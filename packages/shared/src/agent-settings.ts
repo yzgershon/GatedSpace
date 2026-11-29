@@ -29,6 +29,8 @@ import {
 	validateTaskPromptTemplate,
 } from "./agent-prompt-template";
 
+import { isLegacyGeminiCommand } from "./gemini-terminal";
+
 const TERMINAL_OVERRIDE_FIELDS = [
 	"enabled",
 	"label",
@@ -317,6 +319,19 @@ function resolveAgentConfig(
 	override: AgentPresetOverride | undefined,
 ): ResolvedAgentConfig {
 	if (isTerminalAgentDefinition(definition)) {
+		if (
+			definition.id === "gemini" &&
+			override?.command &&
+			isLegacyGeminiCommand(override.command) &&
+			(!override.promptCommand || override.promptCommand === "gemini") &&
+			(!override.promptCommandSuffix ||
+				override.promptCommandSuffix === "--yolo")
+		) {
+			override = { ...override };
+			delete override.command;
+			delete override.promptCommand;
+			delete override.promptCommandSuffix;
+		}
 		return {
 			...definition,
 			id: definition.id as AgentDefinitionId,

@@ -1,0 +1,85 @@
+.claude-conversation .codex-turn:has(+ .claude-working-row) {
+	margin-bottom: 12px;
+}
+.claude-conversation
+	.codex-turn:has(+ .claude-working-row)
+	> .codex-user-message:last-child,
+.claude-conversation
+	.codex-turn:has(+ .claude-working-row)
+	> :last-child
+	> .codex-assistant-message:last-child {
+	margin-bottom: 0;
+}
+.claude-working {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	line-height: 1.5;
+	font-size: 13.5px;
+	white-space: nowrap;
+}
+.claude-working-mark {
+	display: block;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	color: var(--claude-working-accent);
+}
+.claude-star-rays {
+	transform-box: view-box;
+	transform-origin: center;
+	animation: claude-star-bloom 1.8s ease-in-out infinite;
+}
+.claude-star-diagonals {
+	transform: rotate(45deg);
+	scale: 0.68;
+	animation-delay: -0.9s;
+}
+@keyframes claude-star-bloom {
+	0%,
+	100% {
+		scale: 1;
+	}
+	25%,
+	75% {
+		scale: 0.91;
+	}
+	50% {
+		scale: 0.33;
+	}
+}
+.claude-working-word {
+	/* Reserve room for the longest verb while the caret follows the typed prefix. */
+	min-inline-size: 12ch;
+	color: var(--foreground);
+}
+.claude-working-caret {
+	background-color: var(--claude-working-accent);
+	display: inline-block;
+	vertical-align: -0.08em;
+	width: 1.5px;
+	height: 0.94em;
+	margin-inline-start: 1px;
+	border-radius: 1px;
+}
+.claude-working-caret[data-holding="true"] {
+	animation: claude-caret-blink 1.1s step-end infinite;
+}
+@keyframes claude-caret-blink {
+	50% {
+		opacity: 0;
+	}
+}
+.claude-working-time {
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	color: var(--muted-foreground);
+}
+@media (prefers-reduced-motion: reduce) {
+	.claude-star-rays {
+		animation: none;
+	}
+	.claude-working-caret {
+		display: none;
+	}
+}

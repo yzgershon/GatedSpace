@@ -73,14 +73,34 @@ const STDERR_CONTEXT_LINES = 8;
 /** Hard ceiling on buffered events per session (oldest dropped first). */
 const MAX_BUFFERED_EVENTS = 10_000;
 
-/**
- * Does this event change the timeline? Deltas and lifecycle pings don't — they
- * only matter to a live viewer, so they're forwarded but not stored.
- */
-function isReplayable(event: ClaudeStreamEvent): boolean {
-	if (event.type === "stream_event") return false;
-	if (event.type === "system" && event.subtype !== "init") return false;
-	return true;
+/** Keep durable messages and measured thought boundaries, without retaining token deltas. */
+function isReplayable(
+	event: ClaudeStreamEvent,
+	openThoughts: Set<string>,
+): boolean {
+	if (event.type === "system") return event.subtype === "init";
+	if (event.type === "result" && !event.parent_tool_use_id)
+		openThoughts.clear();
+	if (event.type !== "stream_event") return true;
+	const inner = event.event;
+	if (!inner) return false;
+	if (
+		inner.type === "content_block_start" ||
+		inner.type === "content_block_stop"
+	) {
+		const block = `${event.parent_tool_use_id ?? "main"}:${inner.index}`;
+		if (inner.type === "content_block_stop") return openThoughts.delete(block);
+		if (inner.content_block.type === "thinking") {
+			openThoughts.add(block);
+			return true;
+		}
+		openThoughts.delete(block);
+	}
+	// An unsolicited turn can begin before there's a user message to replay.
+	return (
+		event.turnStartedAt !== undefined &&
+		(inner.type === "message_start" || inner.type === "content_block_start")
+	);
 }
 
 /**
@@ -183,7 +203,7 @@ export class ClaudeSessionManager extends EventEmitter {
 		stillCurrent: () => boolean,
 		quota: boolean,
 	): Promise<void> {
-		if (this.busy.has(key) || this.captures.has(key))
+		if (this.turnStarts.has(key) || this.captures.has(key))
 			throw new Error(
 				"Wait for the current turn or settings change to finish before continuing.",
 			);
@@ -269,14 +289,14 @@ export class ClaudeSessionManager extends EventEmitter {
 	/** Commands whose reply is being diverted away from the timeline. */
 	private readonly captures = new Map<string, PendingCapture>();
 	/**
-	 * Keys with a turn in flight.
+	 * Original wall-clock start for each pane's active turn, shared by all of its views.
 	 *
 	 * A capture opened mid-turn would swallow THAT turn's reply — the events it
 	 * diverts are the same ones a real answer arrives on. The conversation would
 	 * silently lose a response and the panel would render the turn's text as if
 	 * it were the command's. Both halves wrong, neither loud.
 	 */
-	private readonly busy = new Set<string>();
+	private readonly turnStarts = new Map<string, number>();
 	/**
 	 * Last `total_cost_usd` reported by the CURRENT process for each pane key.
 	 * The CLI's figure is cumulative within one process and restarts at zero in
@@ -433,6 +453,7 @@ export class ClaudeSessionManager extends EventEmitter {
 		// can't emit into — or worse, deregister — its successor.
 		const isCurrent = () => this.sessions.get(key) === transport;
 		const compactionGuard = new CompactionGuard();
+		const openThoughts = new Set<string>();
 		transport.on("event", (event: ClaudeStreamEvent) => {
 			if (!isCurrent()) return;
 			if (compactionGuard.observe(event)) {
@@ -440,7 +461,7 @@ export class ClaudeSessionManager extends EventEmitter {
 				// Deregister first so late result events cannot restart queued work.
 				this.sessions.delete(key);
 				transport.dispose();
-				this.busy.delete(key);
+				this.turnStarts.delete(key);
 				this.resolveCapture(key, null);
 				this.releaseLockFor(key);
 				this.turnNotifications.clear(key);
@@ -488,9 +509,16 @@ export class ClaudeSessionManager extends EventEmitter {
 			// Track turn state BEFORE the capture branch, which returns early: a
 			// capture that ate the result must still leave the session idle.
 			if (event.type === "assistant" || event.type === "stream_event") {
-				this.busy.add(key);
+				if (
+					event.type === "assistant" ||
+					!this.turnStarts.has(key) ||
+					(event.event?.type === "content_block_start" &&
+						event.event.content_block?.type === "thinking")
+				) {
+					event.turnStartedAt = this.beginTurn(key);
+				}
 			} else if (event.type === "result" && !event.parent_tool_use_id) {
-				this.busy.delete(key);
+				this.turnStarts.delete(key);
 			}
 
 			// A captured command's reply is answered into a panel, so it must not
@@ -517,7 +545,7 @@ export class ClaudeSessionManager extends EventEmitter {
 				void this.usageRecovery.refresh(key).catch(() => {});
 			}
 			this.turnNotifications.event(key, event);
-			this.record(key, event);
+			if (isReplayable(event, openThoughts)) this.record(key, event);
 			this.emit(`event:${key}`, event);
 		});
 		transport.on("stderr", (line: string) => {
@@ -532,7 +560,7 @@ export class ClaudeSessionManager extends EventEmitter {
 		});
 		transport.on("exit", (info: SessionExitInfo) => {
 			if (!isCurrent()) return;
-			this.busy.delete(key);
+			this.turnStarts.delete(key);
 			this.turnNotifications.clear(key);
 			sessionEvents.status(key, info.code ? "error" : "idle");
 			this.emit(`exit:${key}`, info);
@@ -555,7 +583,7 @@ export class ClaudeSessionManager extends EventEmitter {
 		});
 		transport.on("error", (err: Error) => {
 			if (!isCurrent()) return;
-			this.busy.delete(key);
+			this.turnStarts.delete(key);
 			this.turnNotifications.clear(key);
 			sessionEvents.status(key, "error");
 			this.emit(`error:${key}`, err);
@@ -571,6 +599,7 @@ export class ClaudeSessionManager extends EventEmitter {
 			this.sessions.delete(key);
 			this.releaseLockFor(key);
 		});
+		this.turnStarts.delete(key);
 		this.sessions.set(key, transport);
 		if (!this.buffers.has(key)) this.buffers.set(key, []);
 		if (this.usageRecovery.get(key)) sessionEvents.usageBlocked(key, true);
@@ -630,8 +659,15 @@ export class ClaudeSessionManager extends EventEmitter {
 		recordSessionCost(sessionId, getSessionCost(sessionId) + delta);
 	}
 
+	private beginTurn(key: string, sentAt?: number): number {
+		const previous = this.turnStarts.get(key);
+		if (previous !== undefined) return previous;
+		const startedAt = sentAt ?? Date.now();
+		this.turnStarts.set(key, startedAt);
+		return startedAt;
+	}
+
 	private record(key: string, event: ClaudeStreamEvent): void {
-		if (!isReplayable(event)) return;
 		const buffer = this.buffers.get(key);
 		if (!buffer) return;
 		buffer.push(event);
@@ -684,6 +720,7 @@ export class ClaudeSessionManager extends EventEmitter {
 				id: `u-${key}-${this.seq++}`,
 				text,
 				at: sentAt,
+				turnStartedAt: this.beginTurn(key, sentAt),
 				// Descriptors only — the base64 never enters the replay buffer, which
 				// lives for the whole session.
 				...(usable.length
@@ -696,9 +733,6 @@ export class ClaudeSessionManager extends EventEmitter {
 			this.record(key, event);
 			this.emit(`event:${key}`, event);
 		}
-		// Busy from the moment we write, not from the first event back: a capture
-		// opened in that gap would still land on the turn we just started.
-		if (!silent) this.busy.add(key);
 	}
 
 	/** Close an open capture, handing the caller whatever came back. */
@@ -748,7 +782,7 @@ export class ClaudeSessionManager extends EventEmitter {
 		if (!this.sessions.has(key)) return Promise.resolve(null);
 		if (this.captures.has(key)) return Promise.resolve(null);
 		// Refuse mid-turn. Capturing here would divert the turn's own reply.
-		if (this.busy.has(key)) return Promise.resolve(null);
+		if (this.turnStarts.has(key)) return Promise.resolve(null);
 
 		return new Promise<string | null>((resolve) => {
 			const timer = setTimeout(() => {
@@ -800,7 +834,7 @@ export class ClaudeSessionManager extends EventEmitter {
 		// Let go of a capture before the process does: its caller is awaiting a
 		// promise that nothing will ever settle once the transport is gone.
 		this.resolveCapture(key, null);
-		this.busy.delete(key);
+		this.turnStarts.delete(key);
 		this.buffers.delete(key);
 		// Before the id is forgotten — releasing needs to know what it held.
 		this.releaseLockFor(key);
@@ -821,7 +855,7 @@ export class ClaudeSessionManager extends EventEmitter {
 	}
 
 	isBusy(key: string): boolean {
-		return this.busy.has(key);
+		return this.turnStarts.has(key);
 	}
 
 	/** Everything a fresh subscriber needs to rebuild the timeline. */

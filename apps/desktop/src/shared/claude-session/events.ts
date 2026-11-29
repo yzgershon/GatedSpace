@@ -182,6 +182,8 @@ export interface HookResponseEvent {
 
 /** A complete assistant turn (or a coalesced snapshot during streaming). */
 export interface AssistantEvent {
+	/** Original turn start from the live session manager, retained on replay. */
+	turnStartedAt?: number;
 	error?: string;
 	type: "assistant";
 	message: AnthropicMessage;
@@ -207,6 +209,8 @@ export interface UserEvent {
 
 /** Wrapper around a raw Anthropic SSE event (partial-messages mode). */
 export interface StreamEvent {
+	timestamp?: string;
+	turnStartedAt?: number;
 	type: "stream_event";
 	event: AnthropicStreamInnerEvent;
 	session_id: string;
@@ -259,6 +263,8 @@ export interface ResultEvent {
  * pane that remounts would show only Claude's half of the conversation.
  */
 export interface LocalUserMessageEvent {
+	/** May precede this message when it steers a running turn. */
+	turnStartedAt?: number;
 	type: "local_user_message";
 	id: string;
 	text: string;
@@ -417,7 +423,11 @@ export function parseLiveStreamLine(
 		event &&
 		(event.type === "assistant" ||
 			event.type === "user" ||
-			event.type === "result") &&
+			event.type === "result" ||
+			(event.type === "stream_event" &&
+				(event.event?.type === "message_start" ||
+					event.event?.type === "content_block_start" ||
+					event.event?.type === "content_block_stop"))) &&
 		(!event.timestamp || !Number.isFinite(Date.parse(event.timestamp)))
 	) {
 		event.timestamp = new Date(receivedAt).toISOString();

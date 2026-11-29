@@ -20,6 +20,11 @@ import { useCallback, useMemo } from "react";
 import { LuClipboard, LuClipboardCopy, LuEraser, LuPlus } from "react-icons/lu";
 import { CodexAccount } from "renderer/components/CodexSession/components/CodexAccount/CodexAccount";
 import { CodexContext } from "renderer/components/CodexSession/components/CodexContext/CodexContext";
+import { disposeGeminiSession } from "renderer/components/GeminiSession";
+import {
+	geminiTitle,
+	subscribeGeminiTitle,
+} from "renderer/components/GeminiSession/pane-state";
 import { LiveCodeButton } from "renderer/components/LiveCode/LiveCodeButton";
 import { LiveCodeLayout } from "renderer/components/LiveCode/LiveCodeLayout";
 import { forgetLiveCode } from "renderer/components/LiveCode/live-code-state";
@@ -81,6 +86,7 @@ import { DiffPane } from "./components/DiffPane";
 import { DiffPaneHeaderExtras } from "./components/DiffPane/components/DiffPaneHeaderExtras";
 import { FilePane } from "./components/FilePane";
 import { FilePaneHeaderExtras } from "./components/FilePane/components/FilePaneHeaderExtras";
+import { GeminiSessionPane } from "./components/GeminiSessionPane";
 import {
 	LauncherPane,
 	type NewTabPaneActions,
@@ -362,7 +368,10 @@ export function usePaneRegistry({
 			 */
 			// Live VS Code-style Claude Code session (pane kind "session").
 			session: {
-				renderHeaderExtras: (ctx) => <LiveCodeButton context={ctx} />,
+				renderHeaderExtras: (ctx) =>
+					(ctx.pane.data as SessionPaneData).provider === "gemini" ? null : (
+						<LiveCodeButton context={ctx} />
+					),
 				onRename: renameSessionPane,
 				/*
 				 * Status dot, THEN the agent mark — the reference's order, and the
@@ -391,7 +400,9 @@ export function usePaneRegistry({
 				getTitle: (pane) =>
 					(pane.data as SessionPaneData).provider === "codex"
 						? "Codex"
-						: "Claude",
+						: (pane.data as SessionPaneData).provider === "gemini"
+							? "Gemini"
+							: "Claude",
 				/*
 				 * Where the session is, and how full it is — the two things the
 				 * deleted meta strip carried that are per-pane and worth a glance
@@ -404,7 +415,9 @@ export function usePaneRegistry({
 					/>
 				),
 				renderMenuHeader: (ctx) =>
-					(ctx.pane.data as SessionPaneData).provider === "codex" ? (
+					(ctx.pane.data as SessionPaneData).provider === "gemini" ? null : (
+							ctx.pane.data as SessionPaneData
+						).provider === "codex" ? (
 						<CodexAccount paneId={ctx.pane.id} />
 					) : (
 						<SessionAccountChip paneId={ctx.pane.id} />
@@ -418,7 +431,9 @@ export function usePaneRegistry({
 				 * the four readings line up.
 				 */
 				renderHeaderCenter: (ctx: RendererContext<PaneViewerData>) =>
-					(ctx.pane.data as SessionPaneData).provider === "codex" ? (
+					(ctx.pane.data as SessionPaneData).provider === "gemini" ? null : (
+							ctx.pane.data as SessionPaneData
+						).provider === "codex" ? (
 						<CodexContext paneId={ctx.pane.id} />
 					) : (
 						<SessionContextChip paneId={ctx.pane.id} />
@@ -430,16 +445,38 @@ export function usePaneRegistry({
 				// sessions all reading "Claude" tells you nothing.
 				titleSource: (pane) => ({
 					subscribe: (callback) =>
-						(pane.data as SessionPaneData).provider === "codex"
-							? subscribeCodexSession(pane.id, callback)
-							: subscribeSession(pane.id, callback),
+						(pane.data as SessionPaneData).provider === "gemini"
+							? subscribeGeminiTitle(pane.id, callback)
+							: (pane.data as SessionPaneData).provider === "codex"
+								? subscribeCodexSession(pane.id, callback)
+								: subscribeSession(pane.id, callback),
 					getSnapshot: () =>
-						(pane.data as SessionPaneData).provider === "codex"
-							? (getCodexSession(pane.id)?.title ?? "Codex")
-							: getSessionTitle(pane.id),
+						(pane.data as SessionPaneData).provider === "gemini"
+							? geminiTitle(pane.id)
+							: (pane.data as SessionPaneData).provider === "codex"
+								? (getCodexSession(pane.id)?.title ?? "Codex")
+								: getSessionTitle(pane.id),
 				}),
 				renderPane: (ctx: RendererContext<PaneViewerData>) => {
 					const data = ctx.pane.data as SessionPaneData;
+					// Gemini owns its account and model controls via Antigravity ACP.
+					if (data.provider === "gemini")
+						return (
+							<GeminiSessionPane
+								paneId={ctx.pane.id}
+								workspaceId={workspaceId}
+								isActive={ctx.isActive}
+								resumeSessionId={data.resumeSessionId}
+								cwdOverride={data.cwd}
+								onSessionId={(sessionId) => {
+									if (sessionId !== data.resumeSessionId)
+										ctx.actions.updateData({
+											...data,
+											resumeSessionId: sessionId,
+										});
+								}}
+							/>
+						);
 					const SessionComponent =
 						data.provider === "codex" ? CodexSessionPane : ClaudeSessionPane;
 					return (
@@ -490,9 +527,12 @@ export function usePaneRegistry({
 				// process alive); closing the pane is the one thing that kills it.
 				onAfterClose: (pane) => {
 					forgetLiveCode(pane.id);
-					return (pane.data as SessionPaneData).provider === "codex"
+					const provider = (pane.data as SessionPaneData).provider;
+					return provider === "codex"
 						? disposeCodexSession(pane.id)
-						: disposeSession(pane.id);
+						: provider === "gemini"
+							? disposeGeminiSession(pane.id)
+							: disposeSession(pane.id);
 				},
 			},
 			file: {

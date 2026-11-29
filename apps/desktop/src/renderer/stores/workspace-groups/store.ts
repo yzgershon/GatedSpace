@@ -22,7 +22,7 @@
  */
 export interface WorkspaceSession {
 	paneId: string;
-	provider: "claude" | "codex";
+	provider: "claude" | "codex" | "gemini";
 	/** Persisted pane name (or a single-pane group's explicit name). */
 	title?: string;
 }

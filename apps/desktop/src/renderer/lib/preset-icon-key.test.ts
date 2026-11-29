@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import type { HostAgentConfig } from "@superset/host-service/settings";
-import { resolveV2PresetIconKey } from "./preset-icon-key";
+import {
+	nativePresetProvider,
+	resolveV2PresetIconKey,
+} from "./preset-icon-key";
 
 function createAgent(
 	overrides: Partial<HostAgentConfig> &
@@ -160,6 +163,62 @@ describe("resolveV2PresetIconKey", () => {
 					createAgent({ id: "codex-config", presetId: "codex" }),
 				],
 			),
+		).toBeUndefined();
+	});
+});
+describe("nativePresetProvider", () => {
+	it("opens the Google subscription pane for both current and migrated stock presets", () => {
+		const stock = createAgent({
+			id: "current",
+			presetId: "gemini",
+			command: "gatedspace-gemini",
+		});
+		expect(nativePresetProvider({ agentId: "current" }, [stock])).toBe(
+			"gemini",
+		);
+		expect(
+			nativePresetProvider(
+				{ agentId: "old-uuid", commands: ["gemini --approval-mode=auto_edit"] },
+				[stock],
+			),
+		).toBe("gemini");
+		expect(
+			resolveV2PresetIconKey({ commands: ["gemini --yolo"] }, [stock]),
+		).toBe("gemini");
+	});
+	it("keeps custom commands, environments, and multi-command recipes in a terminal", () => {
+		const other = createAgent({
+			id: "team",
+			presetId: "custom",
+			iconId: "gemini",
+			command: "agy",
+		});
+		const env = createAgent({
+			id: "g",
+			presetId: "gemini",
+			command: "gatedspace-gemini",
+			env: { EXAMPLE: "custom" },
+		});
+		expect(nativePresetProvider({ agentId: "team" }, [other])).toBeUndefined();
+		expect(nativePresetProvider({ agentId: "g" }, [env])).toBeUndefined();
+		expect(
+			nativePresetProvider({ agentId: "g" }, [
+				createAgent({
+					id: "g",
+					presetId: "gemini",
+					command: "gemini",
+					promptArgs: ["-p", "custom"],
+				}),
+			]),
+		).toBeUndefined();
+		expect(
+			nativePresetProvider(
+				{ agentId: "gemini", commands: ["gemini --model custom"] },
+				[],
+			),
+		).toBeUndefined();
+		expect(
+			nativePresetProvider({ commands: ["gemini", "echo done"] }, []),
 		).toBeUndefined();
 	});
 });

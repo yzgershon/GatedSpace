@@ -1,0 +1,176 @@
+section.gemini-conversation {
+	--gemini-accent: color-mix(in oklab, #97baff 80%, var(--primary));
+	--gemini-star: color-mix(in oklab, #b99af3 72%, var(--primary));
+	--gemini-button-text: #152540;
+	background-color: var(--gs-pane-surface, var(--background));
+}
+.light .gemini-conversation {
+	--gemini-accent: color-mix(in oklab, #315ba2 85%, var(--foreground));
+	--gemini-star: color-mix(in oklab, #7755a9 80%, var(--foreground));
+	--gemini-button-text: white;
+}
+.gemini-conversation .codex-user-message {
+	background: color-mix(in oklab, var(--gemini-accent) 10%, var(--card));
+}
+.gemini-conversation .session-composer:focus-within {
+	border-color: color-mix(in oklab, var(--gemini-accent) 65%, var(--border));
+}
+.gemini-conversation .session-send:not(:disabled) {
+	background: var(--gemini-accent);
+	color: var(--gemini-button-text);
+}
+.gemini-conversation .session-composer[data-dragging="true"] {
+	outline: 2px solid var(--gemini-accent);
+}
+.gemini-control {
+	position: relative;
+	min-width: 0;
+	max-width: min(39%, 17rem);
+	border-radius: 6px;
+}
+.gemini-control[data-model="true"] {
+	background: color-mix(in oklab, var(--gemini-accent) 8%, transparent);
+}
+.gemini-control img {
+	position: absolute;
+	left: 7px;
+	top: 50%;
+	transform: translateY(-50%);
+	width: 14px;
+	height: 14px;
+	pointer-events: none;
+}
+.gemini-control .gemini-option {
+	display: block;
+	max-width: 100%;
+	text-overflow: ellipsis;
+	border-radius: inherit;
+	padding: 3px 5px;
+	font-size: 12px;
+	background: transparent;
+	color: var(--muted-foreground);
+}
+.gemini-control img + .gemini-option {
+	padding-left: 26px;
+	color: var(--foreground);
+}
+.gemini-control:has(select:enabled:hover) {
+	background: var(--accent);
+}
+.gemini-option option {
+	background: var(--popover);
+	color: var(--foreground);
+}
+.gemini-conversation
+	:is(.codex-user-message, .codex-assistant-message):has(+ .gemini-working) {
+	margin-bottom: 12px;
+}
+.gemini-working {
+	display: flex;
+	width: fit-content;
+	align-items: center;
+	gap: 8px;
+	margin-block: 8px 0;
+	font-size: 13px;
+	line-height: 20px;
+	color: var(--muted-foreground);
+}
+.gemini-elapsed {
+	font: 11px var(--font-mono, monospace);
+	font-variant-numeric: tabular-nums;
+}
+.gemini-constellation {
+	position: relative;
+	width: 23px;
+	height: 20px;
+	flex: none;
+}
+.gemini-constellation > * {
+	position: absolute;
+	width: 16px;
+	height: 16px;
+	top: 2px;
+	left: 0;
+	animation: gemini-twinkle 2.4s ease-in-out infinite;
+}
+.gemini-constellation i {
+	background: var(--gemini-accent);
+	clip-path: polygon(
+		50% 0,
+		63% 36%,
+		100% 50%,
+		63% 64%,
+		50% 100%,
+		36% 63%,
+		0 50%,
+		36% 37%
+	);
+}
+.gemini-constellation :nth-child(2) {
+	width: 7px;
+	height: 7px;
+	left: 15px;
+	top: 0;
+	background: var(--gemini-star);
+	animation-delay: -0.8s;
+}
+.gemini-constellation :nth-child(3) {
+	width: 5px;
+	height: 5px;
+	left: 16px;
+	top: 14px;
+	animation-delay: -1.6s;
+}
+@keyframes gemini-twinkle {
+	0%,
+	100% {
+		opacity: 0.65;
+		transform: scale(0.82);
+	}
+	50% {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.gemini-constellation > * {
+		animation: none;
+	}
+}
+.gemini-setup {
+	display: grid;
+	justify-items: center;
+	gap: 12px;
+	margin: auto;
+	max-width: 32rem;
+	padding: 24px;
+	text-align: center;
+}
+.gemini-setup img {
+	width: 36px;
+	height: 36px;
+}
+.gemini-setup h2 {
+	font-size: 18px;
+	font-weight: 600;
+}
+.gemini-setup p {
+	color: var(--muted-foreground);
+	font-size: 14px;
+}
+.gemini-action {
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	padding: 6px 12px;
+	background: var(--secondary);
+	font-size: 13px;
+}
+.gemini-error {
+	margin: 3px 16px 0;
+	color: var(--destructive);
+	font-size: 13px;
+}
+.gemini-conversation details,
+.gemini-tool {
+	margin-block: 9px;
+}

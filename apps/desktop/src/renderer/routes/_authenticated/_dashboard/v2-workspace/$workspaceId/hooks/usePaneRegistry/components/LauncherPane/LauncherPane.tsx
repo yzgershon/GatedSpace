@@ -31,7 +31,7 @@ import { useOpenNewWorkspaceModal } from "renderer/stores/new-workspace-modal";
 export interface NewTabPaneActions {
 	agents: V2TerminalPresetRow[];
 	/**
-	 * Open Codex/Claude as a session pane and other agents as terminals.
+	 * Open the preferred native session or terminal for this preset and workspace.
 	 */
 	onLaunchAgent: (preset: V2TerminalPresetRow) => void | Promise<void>;
 	/**

@@ -8,7 +8,7 @@ import { publicProcedure, router } from "..";
 
 const ref = z
 	.object({
-		provider: z.enum(["claude", "codex", "terminal"]),
+		provider: z.enum(["claude", "codex", "gemini", "terminal"]),
 		id: z.string().max(200).optional(),
 		key: z.string().max(200).optional(),
 	})

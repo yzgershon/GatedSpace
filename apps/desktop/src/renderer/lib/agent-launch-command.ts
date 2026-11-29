@@ -1,3 +1,8 @@
+import {
+	GEMINI_TERMINAL,
+	isLegacyGeminiCommand,
+	isLegacyGeminiRecipe,
+} from "@superset/shared/gemini-terminal";
 import { parse } from "shell-quote";
 import { joinCommandArgsWithEnv, parseLaunchCommandString } from "./argv";
 
@@ -6,6 +11,7 @@ export interface AgentLaunchConfig {
 	presetId?: string;
 	command: string;
 	args: string[];
+	promptArgs?: string[];
 	env?: Record<string, string>;
 }
 
@@ -80,7 +86,17 @@ export function resolvePresetLaunchCommands(
 ): string[] {
 	const linkedAgent = findLinkedAgent(agents, preset.agentId);
 	if (linkedAgent?.command.trim()) {
+		if (linkedAgent.presetId === "gemini" && isLegacyGeminiRecipe(linkedAgent))
+			return [
+				getAgentCommandText({
+					...linkedAgent,
+					command: GEMINI_TERMINAL,
+					args: [],
+				}),
+			];
 		return [getAgentCommandText(linkedAgent)];
 	}
+	if (preset.commands.length === 1 && isLegacyGeminiCommand(preset.commands[0]))
+		return [GEMINI_TERMINAL];
 	return preset.commands;
 }

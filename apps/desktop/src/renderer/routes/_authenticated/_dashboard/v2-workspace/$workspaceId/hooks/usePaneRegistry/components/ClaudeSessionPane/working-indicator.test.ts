@@ -1,39 +1,16 @@
 import { describe, expect, it, test } from "bun:test";
 import {
-	CARET_BLINK_MS,
-	caretVisible,
-	easeOutCubic,
-	FRAME_MS,
+	ERASE_MS,
 	formatElapsed,
 	formatThought,
 	formatTokens,
 	PHRASE_MS,
 	phraseAt,
-	revealedChars,
-	SPINNER_FRAMES,
-	spinnerFrame,
 	TYPE_MS,
-	typedPhrase,
+	typingFrame,
+	WORD_GAP_MS,
 	WORKING_PHRASES,
 } from "./working-indicator";
-
-describe("spinnerFrame", () => {
-	test("advances one frame per interval", () => {
-		expect(spinnerFrame(0)).toBe(SPINNER_FRAMES[0]);
-		expect(spinnerFrame(FRAME_MS)).toBe(SPINNER_FRAMES[1]);
-		expect(spinnerFrame(FRAME_MS * 2)).toBe(SPINNER_FRAMES[2]);
-	});
-
-	test("holds a frame for its whole interval instead of flickering", () => {
-		expect(spinnerFrame(FRAME_MS - 1)).toBe(SPINNER_FRAMES[0]);
-	});
-
-	test("wraps at the end of the cycle", () => {
-		expect(spinnerFrame(FRAME_MS * SPINNER_FRAMES.length)).toBe(
-			SPINNER_FRAMES[0],
-		);
-	});
-});
 
 describe("phraseAt", () => {
 	test("holds one phrase for its whole window", () => {
@@ -55,25 +32,45 @@ describe("phraseAt", () => {
 	});
 });
 
-describe("typedPhrase", () => {
-	test("starts empty", () => {
-		expect(typedPhrase(0, 0)).toBe("");
+describe("typingFrame", () => {
+	test("inserts one whole character at each keystroke", () => {
+		const word = phraseAt(0, 0);
+		for (let i = 0; i < word.length; i++) {
+			const tick = i * TYPE_MS;
+			expect(typingFrame(tick, 0)).toEqual({
+				text: word.slice(0, i),
+				holding: false,
+				nextIn: TYPE_MS,
+			});
+			expect(typingFrame(tick + TYPE_MS - 1, 0).text).toBe(word.slice(0, i));
+		}
 	});
-
-	test("reveals a character per tick", () => {
-		const full = phraseAt(0, 0);
-		expect(typedPhrase(TYPE_MS, 0)).toBe(full.slice(0, 1));
-		expect(typedPhrase(TYPE_MS * 3, 0)).toBe(full.slice(0, 3));
-	});
-
-	test("stops at the end of the word instead of overrunning it", () => {
-		const full = phraseAt(0, 0);
-		expect(typedPhrase(TYPE_MS * (full.length + 50), 0)).toBe(full);
-	});
-
-	test("restarts the reveal for each new phrase", () => {
-		// One tick into the SECOND phrase: one character, not a full word.
-		expect(typedPhrase(PHRASE_MS + TYPE_MS, 0).length).toBe(1);
+	test("holds the complete word, backspaces it and leaves a beat before the next word", () => {
+		for (const [offset, word] of WORKING_PHRASES.entries()) {
+			const done = word.length * TYPE_MS;
+			const eraseAt = PHRASE_MS - WORD_GAP_MS - word.length * ERASE_MS;
+			expect(typingFrame(done, offset)).toEqual({
+				text: word,
+				holding: true,
+				nextIn: eraseAt - done,
+			});
+			expect(typingFrame(eraseAt - 1, offset).text).toBe(word);
+			for (let i = 0; i < word.length; i++) {
+				expect(typingFrame(eraseAt + i * ERASE_MS, offset)).toEqual({
+					text: word.slice(0, word.length - i - 1),
+					holding: false,
+					nextIn: ERASE_MS,
+				});
+			}
+			expect(typingFrame(PHRASE_MS - 1, offset)).toEqual({
+				text: "",
+				holding: false,
+				nextIn: 1,
+			});
+			expect(typingFrame(PHRASE_MS + TYPE_MS, offset).text).toBe(
+				phraseAt(PHRASE_MS, offset).slice(0, 1),
+			);
+		}
 	});
 });
 
@@ -116,71 +113,6 @@ describe("formatThought", () => {
 
 	test("long thoughts still read in minutes", () => {
 		expect(formatThought(90_000)).toBe("1m 30s");
-	});
-});
-
-describe("easeOutCubic", () => {
-	test("pins both ends", () => {
-		expect(easeOutCubic(0)).toBe(0);
-		expect(easeOutCubic(1)).toBe(1);
-	});
-
-	test("clamps rather than overshooting", () => {
-		// Progress is computed from raw elapsed time, so out-of-range input is
-		// the normal case, not a bug to guard against elsewhere.
-		expect(easeOutCubic(-5)).toBe(0);
-		expect(easeOutCubic(9)).toBe(1);
-	});
-
-	test("decelerates, so a character lands rather than slides", () => {
-		expect(easeOutCubic(0.5)).toBeGreaterThan(0.5);
-	});
-});
-
-describe("revealedChars", () => {
-	test("returns the whole phrase from the very first frame", () => {
-		// Every character, always — a growing prefix would shove the elapsed
-		// counter sideways once per character.
-		const chars = revealedChars(0, 0);
-		expect(chars.map((c) => c.char).join("")).toBe(phraseAt(0, 0));
-	});
-
-	test("has nothing arrived at the instant a phrase starts", () => {
-		expect(revealedChars(0, 0).every((c) => c.progress === 0)).toBe(true);
-	});
-
-	test("arrives left to right", () => {
-		const chars = revealedChars(TYPE_MS * 3, 0);
-		expect(chars[0]?.progress).toBeGreaterThan(chars[2]?.progress ?? 1);
-		expect(chars.at(-1)?.progress).toBe(0);
-	});
-
-	test("overlaps several characters mid-fade", () => {
-		// The overlap is what separates a type-in from letters blinking on one
-		// at a time, and it only happens because CHAR_FADE_MS > TYPE_MS.
-		const partial = revealedChars(TYPE_MS * 4, 0).filter(
-			(c) => c.progress > 0 && c.progress < 1,
-		);
-		expect(partial.length).toBeGreaterThan(1);
-	});
-
-	test("settles every character well before the phrase changes", () => {
-		const chars = revealedChars(PHRASE_MS - 1, 0);
-		expect(chars.every((c) => c.progress === 1)).toBe(true);
-	});
-});
-
-describe("caretVisible", () => {
-	test("stays solid while characters are still arriving", () => {
-		// There is already motion; a blink on top of it competes.
-		expect(caretVisible(TYPE_MS * 2, 0)).toBe(true);
-	});
-
-	test("blinks once the word is finished", () => {
-		const done = phraseAt(0, 0).length * TYPE_MS;
-		const on = caretVisible(done + 10, 0);
-		const off = caretVisible(done + 10 + CARET_BLINK_MS / 2, 0);
-		expect(on).not.toBe(off);
 	});
 });
 

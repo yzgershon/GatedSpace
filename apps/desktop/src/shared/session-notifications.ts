@@ -1,6 +1,6 @@
 export interface SessionNotificationState {
 	key: string;
-	provider: "claude" | "codex";
+	provider: "claude" | "codex" | "gemini";
 	workspaceId?: string;
 	sessionId?: string;
 	title?: string;

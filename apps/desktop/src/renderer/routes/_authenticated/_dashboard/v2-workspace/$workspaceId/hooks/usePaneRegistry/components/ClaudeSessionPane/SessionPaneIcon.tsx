@@ -16,11 +16,17 @@ export function SessionPaneIcon({
 		return <Sparkles className="size-4 shrink-0" />;
 	}
 
+	const label =
+		agentId === "codex"
+			? "Codex"
+			: agentId === "gemini"
+				? "Gemini"
+				: "Claude Code";
 	return (
 		<img
 			src={iconSrc}
-			alt={agentId === "codex" ? "Codex" : "Claude Code"}
-			title={agentId === "codex" ? "Codex session" : "Claude Code session"}
+			alt={label}
+			title={`${label} session`}
 			className="size-4 shrink-0"
 			draggable={false}
 		/>

@@ -1,0 +1,1 @@
+export { GeminiPermissionCard } from "./GeminiPermissionCard";

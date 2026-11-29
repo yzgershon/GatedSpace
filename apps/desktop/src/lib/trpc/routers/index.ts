@@ -22,6 +22,7 @@ import { createEnsembleRouter } from "./ensemble";
 import { createExternalRouter } from "./external";
 import { createFilesystemRouter } from "./filesystem";
 import { createFlowDictationRouter } from "./flow-dictation";
+import { createGeminiSessionRouter } from "./gemini-session";
 import { createHostServiceCoordinatorRouter } from "./host-service-coordinator";
 import { createKeyboardLayoutRouter } from "./keyboardLayout";
 import { createMenuRouter } from "./menu";
@@ -52,6 +53,7 @@ export const createAppRouter = (getWindow: () => BrowserWindow | null) => {
 		claudeSession: createClaudeSessionRouter(),
 		claudeCompaction: createClaudeCompactionRouter(),
 		codexSession: createCodexSessionRouter(),
+		geminiSession: createGeminiSessionRouter(),
 		sessionQueue: createSessionQueueRouter(),
 		flowDictation: createFlowDictationRouter(),
 		sessionNames: createSessionNamesRouter(),

@@ -35,6 +35,36 @@ function loadEvents(file: string): ClaudeStreamEvent[] {
 }
 
 describe("parseStreamLine against real captured transcripts", () => {
+	it("dates live block boundaries once without timestamping historical records or text deltas", () => {
+		const receipt = 14_000;
+		const source = new Date(8_000).toISOString();
+		for (const type of [
+			"message_start",
+			"content_block_start",
+			"content_block_stop",
+			"content_block_delta",
+		]) {
+			const event = { type: "stream_event", event: { type, index: 0 } };
+			const raw = JSON.stringify(event);
+			expect(parseStreamLine(raw)).not.toHaveProperty("timestamp");
+			if (type === "content_block_delta") {
+				expect(parseLiveStreamLine(raw, receipt)).not.toHaveProperty(
+					"timestamp",
+				);
+			} else {
+				expect(parseLiveStreamLine(raw, receipt)).toHaveProperty(
+					"timestamp",
+					new Date(receipt).toISOString(),
+				);
+				expect(
+					parseLiveStreamLine(
+						JSON.stringify({ ...event, timestamp: source }),
+						receipt,
+					),
+				).toHaveProperty("timestamp", source);
+			}
+		}
+	});
 	it("timestamps live messages and requests once, preserving provider and historical times", () => {
 		const receipt = Date.parse("2026-11-28T19:42:05Z");
 		const source = "2026-11-28T19:40:00Z";

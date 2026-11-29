@@ -55,6 +55,35 @@ describe("resolveAgentConfigs", () => {
 		});
 	});
 
+	test("upgrades legacy Gemini stock commands while retaining the saved name and custom launch recipes", () => {
+		function resolve(command: string) {
+			return resolveAgentConfigs({
+				overrideEnvelope: {
+					version: 1,
+					presets: [
+						{
+							id: "gemini",
+							label: "Google account",
+							command,
+							promptCommand: "gemini",
+							promptCommandSuffix: "--yolo",
+						},
+					],
+				},
+			}).find((x) => x.id === "gemini");
+		}
+		expect(resolve("gemini --yolo")).toMatchObject({
+			label: "Google account",
+			command: "gatedspace-gemini",
+			promptCommand: "gatedspace-gemini -i",
+			promptCommandSuffix: undefined,
+		});
+		expect(resolve("gemini --custom")).toMatchObject({
+			command: "gemini --custom",
+			promptCommand: "gemini",
+			promptCommandSuffix: "--yolo",
+		});
+	});
 	test("includes pi as a built-in terminal config", () => {
 		const pi = resolveAgentConfigs({}).find((preset) => preset.id === "pi");
 

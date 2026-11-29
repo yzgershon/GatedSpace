@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PromptTransport } from "@superset/shared/agent-prompt-launch";
+import { upgradeGeminiPreset } from "@superset/shared/gemini-terminal";
 import {
 	getDefaultSeedPresets,
 	type HostAgentPreset,
@@ -78,7 +79,7 @@ function parseEnv(value: string): Record<string, string> {
 }
 
 function toOutput(row: HostAgentConfigRow): HostAgentConfig {
-	return {
+	return upgradeGeminiPreset({
 		id: row.id,
 		presetId: row.presetId,
 		iconId: row.iconId ?? null,
@@ -89,7 +90,7 @@ function toOutput(row: HostAgentConfigRow): HostAgentConfig {
 		promptArgs: parseArgv(row.promptArgsJson),
 		env: parseEnv(row.envJson),
 		order: row.displayOrder,
-	};
+	});
 }
 
 function rowFromPreset(

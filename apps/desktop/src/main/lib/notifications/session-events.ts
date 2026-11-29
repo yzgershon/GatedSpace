@@ -14,7 +14,11 @@ export class SessionEvents extends EventEmitter {
 	>();
 	private ownedIds = new Set<string>();
 
-	open(key: string, provider: "claude" | "codex", workspaceId?: string) {
+	open(
+		key: string,
+		provider: "claude" | "codex" | "gemini",
+		workspaceId?: string,
+	) {
 		this.sessions.set(key, { key, provider, workspaceId, status: "idle" });
 		this.active.delete(key);
 		this.changed(key);

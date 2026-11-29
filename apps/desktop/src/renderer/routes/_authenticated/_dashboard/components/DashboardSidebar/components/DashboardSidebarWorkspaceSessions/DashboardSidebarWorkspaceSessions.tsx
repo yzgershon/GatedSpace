@@ -45,19 +45,27 @@ function SessionRow({
 			(callback) =>
 				provider === "codex"
 					? subscribeCodexSession(paneId, callback)
-					: subscribeSession(paneId, callback),
+					: provider === "gemini"
+						? () => {}
+						: subscribeSession(paneId, callback),
 			[paneId, provider],
 		),
 		useCallback(() => {
 			if (savedTitle) return savedTitle;
 			if (provider === "claude") return getSessionTitle(paneId) ?? "";
+			if (provider === "gemini") return "";
 			const nativeTitle = getCodexSession(paneId)?.title?.trim();
 			// A new Codex session's transport title is just the provider name.
 			return nativeTitle === "Codex" ? "" : (nativeTitle ?? "");
 		}, [paneId, provider, savedTitle]),
 	);
 	const rateLimited = provider === "claude" && isSessionRateLimited(paneId);
-	const providerName = provider === "codex" ? "Codex" : "Claude Code";
+	const providerName =
+		provider === "codex"
+			? "Codex"
+			: provider === "gemini"
+				? "Gemini"
+				: "Claude Code";
 	const statusLabel = rateLimited
 		? "Usage limit reached"
 		: STATUS_LABELS[status];

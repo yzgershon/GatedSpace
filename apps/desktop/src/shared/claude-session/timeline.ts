@@ -60,6 +60,8 @@ export interface AssistantTextItem {
 	at?: number;
 }
 export interface ThinkingItem {
+	startedAt?: number;
+	finishedAt?: number;
 	kind: "thinking";
 	id: string;
 	text: string;
@@ -306,14 +308,15 @@ export function withUserMessage(
 	text: string,
 	attachments?: UserAttachment[],
 	at?: number,
+	turnStartedAt?: number,
 ): SessionTimeline {
 	return {
 		...state,
 		turnRecovery: undefined,
 		status: "streaming",
-		...(state.status === "streaming" && state.workingSince !== undefined
-			? {}
-			: { workingSince: at }),
+		workingSince:
+			turnStartedAt ??
+			(state.status === "streaming" ? (state.workingSince ?? at) : at),
 		// A new prompt is a new turn, so the token counter starts again. Without
 		// this it would read as a running total for the conversation, which is
 		// both a different number and one that never stops growing.
@@ -406,7 +409,13 @@ function finalizeBlock(
 		};
 	}
 	if (block.type === "thinking") {
-		return { kind: "thinking", id, text: block.thinking, parentToolUseId };
+		return {
+			kind: "thinking",
+			id,
+			text: block.thinking,
+			parentToolUseId,
+			...(at === undefined ? {} : { finishedAt: at }),
+		};
 	}
 	if (block.type === "tool_use") {
 		return {
@@ -444,6 +453,16 @@ function mergeIntoFinal(
 			fileChange: existing.fileChange,
 		};
 	}
+	if (existing.kind === "thinking" && final.kind === "thinking")
+		return {
+			...final,
+			...(existing.startedAt === undefined
+				? {}
+				: { startedAt: existing.startedAt }),
+			...(existing.finishedAt === undefined
+				? {}
+				: { finishedAt: existing.finishedAt }),
+		};
 	return final;
 }
 
@@ -476,7 +495,15 @@ function applyStreamDelta(
 	 */
 	if (!parentToolUseId && inner.type === "message_start") {
 		const tokens = state.turnTokens ?? EMPTY_TURN_TOKENS;
-		return { ...state, turnTokens: { ...tokens, live: 0, open: true } };
+		return {
+			...state,
+			status: "streaming",
+			workingSince:
+				event.turnStartedAt ??
+				state.workingSince ??
+				parseEventTime(event.timestamp),
+			turnTokens: { ...tokens, live: 0, open: true },
+		};
 	}
 
 	if (!parentToolUseId && inner.type === "message_delta") {
@@ -494,6 +521,7 @@ function applyStreamDelta(
 	if (inner.type === "content_block_start") {
 		const key = `${scope}:${inner.index}`;
 		const block = inner.content_block;
+		const at = parseEventTime(event.timestamp);
 		// A draft still sitting on this key belongs to an abandoned turn.
 		const stale = state.drafts.find((d) => d.key === key);
 		const baseItems = stale
@@ -512,6 +540,7 @@ function applyStreamDelta(
 				id: `stream:${key}`,
 				text: block.thinking ?? "",
 				parentToolUseId,
+				...(at === undefined ? {} : { startedAt: at }),
 			};
 		} else if (block.type === "tool_use") {
 			item = {
@@ -530,8 +559,27 @@ function applyStreamDelta(
 		return {
 			...state,
 			status: "streaming",
+			workingSince: event.turnStartedAt ?? state.workingSince ?? at,
 			items: [...baseItems, item],
 			drafts: [...baseDrafts, { key, id: item.id, type: block.type }],
+		};
+	}
+
+	if (inner.type === "content_block_stop") {
+		const draft = state.drafts.find(
+			(d) => d.key === `${scope}:${inner.index}` && d.type === "thinking",
+		);
+		const at = parseEventTime(event.timestamp);
+		if (!draft || at === undefined) return state;
+		return {
+			...state,
+			items: state.items.map((item) =>
+				item.id === draft.id &&
+				item.kind === "thinking" &&
+				item.finishedAt === undefined
+					? { ...item, finishedAt: at }
+					: item,
+			),
 		};
 	}
 
@@ -662,6 +710,7 @@ export function applyEvent(
 				event.text,
 				event.attachments,
 				event.at,
+				event.turnStartedAt,
 			);
 
 		case "local_notice":
@@ -770,7 +819,10 @@ export function applyEvent(
 				if (!final) continue;
 				if (quota && final.kind === "text") final.usageLimit = true;
 				const draftIndex = drafts.findIndex((d) =>
-					block.type === "tool_use" ? d.id === block.id : d.type === block.type,
+					block.type === "tool_use"
+						? d.id === block.id
+						: d.type === block.type &&
+							d.key.startsWith(`${parentToolUseId ?? "main"}:`),
 				);
 				const draft = draftIndex === -1 ? undefined : drafts[draftIndex];
 				const itemIndex = draft
@@ -819,6 +871,10 @@ export function applyEvent(
 			return {
 				...state,
 				status: state.usageRecovery || needsSignIn ? "error" : "streaming",
+				workingSince:
+					state.usageRecovery || needsSignIn
+						? undefined
+						: (event.turnStartedAt ?? state.workingSince ?? at),
 				turnRecovery: needsSignIn
 					? { kind: "sign-in", itemId: `${event.uuid}:0`, at }
 					: undefined,

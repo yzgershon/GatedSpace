@@ -42,7 +42,7 @@ export function useWorkspacePaneOpeners({
 	addSessionTab: (options?: {
 		target?: PresetLaunchOptions["target"];
 		paneTarget?: PresetLaunchOptions["paneTarget"];
-		provider?: "claude" | "codex";
+		provider?: SessionPaneData["provider"];
 	}) => void;
 	openBrowserUrl: (url: string) => void;
 	openClaudeSessions: () => void;
@@ -159,7 +159,11 @@ export function useWorkspacePaneOpeners({
 	);
 
 	const addSessionTab = useCallback(
-		(options?: PresetLaunchOptions & { provider?: "claude" | "codex" }) => {
+		(
+			options?: PresetLaunchOptions & {
+				provider?: SessionPaneData["provider"];
+			},
+		) => {
 			const state = store.getState();
 			const pane = {
 				kind: "session",

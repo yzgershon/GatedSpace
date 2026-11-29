@@ -43,6 +43,7 @@ import { applyDevInstanceIsolation } from "./lib/dev-instance-isolation";
 import { resolveDevWorkspaceName } from "./lib/dev-workspace-name";
 import { setWorkspaceDockIcon } from "./lib/dock-icon";
 import { loadWebviewBrowserExtension } from "./lib/extensions";
+import { geminiSessionManager } from "./lib/gemini-session/session-manager";
 import { getHostServiceCoordinator } from "./lib/host-service-coordinator";
 import { listKnownOrganizationIds } from "./lib/host-service-manifest";
 import { recoverLocalBackend } from "./lib/local-backend-recovery";
@@ -272,6 +273,7 @@ app.on("before-quit", async (event) => {
 	try {
 		await computerUseService.stop();
 		codexSessionManager.dispose();
+		geminiSessionManager.disposeAll();
 		getHostServiceCoordinator().stopAll();
 		if (isDev || forceFullCleanup) {
 			await teardownTerminalHost();

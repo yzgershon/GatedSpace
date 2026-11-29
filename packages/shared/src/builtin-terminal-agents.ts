@@ -5,6 +5,7 @@ import {
 } from "./agent-definition";
 import type { PromptTransport } from "./agent-prompt-launch";
 import { DEFAULT_TERMINAL_TASK_PROMPT_TEMPLATE } from "./agent-prompt-template";
+import { GEMINI_TERMINAL } from "./gemini-terminal";
 
 interface BuiltinTerminalAgentManifest
 	extends Omit<
@@ -90,9 +91,9 @@ export const BUILTIN_TERMINAL_AGENTS = [
 		id: "gemini",
 		label: "Gemini",
 		description:
-			"Google's open-source terminal agent for coding, problem-solving, and task work.",
-		command: "gemini --approval-mode=auto_edit",
-		promptCommand: "gemini --approval-mode=auto_edit",
+			"Google Antigravity's interactive Gemini terminal using your Google account.",
+		command: GEMINI_TERMINAL,
+		promptCommand: `${GEMINI_TERMINAL} -i`,
 		includeInDefaultTerminalPresets: true,
 	}),
 	createBuiltinTerminalAgent({

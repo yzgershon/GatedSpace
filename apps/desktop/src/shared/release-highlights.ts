@@ -337,6 +337,22 @@ export const RELEASE_HIGHLIGHTS = [
 			},
 		],
 	},
+	{
+		version: "1.18.73",
+		title: "Gemini panes and Claude’s working star",
+		changes: [
+			{
+				title: "Open Gemini as a session",
+				detail:
+					"Choose Gemini in a local workspace to open a conversation or a terminal. The pane uses your Google sign-in and shows the models and thinking options available to your account.",
+			},
+			{
+				title: "See when Claude is working",
+				detail:
+					"An orange star changes shape beside the typed activity label. Switch panes or layouts and the timer still counts from the start of that turn.",
+			},
+		],
+	},
 ] as const;
 
 function versionParts(version: string): number[] | null {

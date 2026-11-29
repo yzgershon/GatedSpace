@@ -1,4 +1,9 @@
 import type { HostAgentConfig } from "@superset/host-service/settings";
+import {
+	GEMINI_TERMINAL,
+	isLegacyGeminiCommand,
+	isLegacyGeminiRecipe,
+} from "@superset/shared/gemini-terminal";
 import { HOST_AGENT_PRESETS } from "@superset/shared/host-agent-presets";
 import { parseCommandString } from "./argv";
 
@@ -66,6 +71,7 @@ function getIconKeyFromExecutable(
 		matchingAgents.map((agent) => agent.presetId),
 	);
 	if (agentPresetId) return agentPresetId;
+	if (["gemini", "agy", "agy.exe"].includes(executable)) return "gemini";
 
 	return singleValue(
 		HOST_AGENT_PRESETS.filter(
@@ -93,4 +99,35 @@ export function resolveV2PresetIconKey(
 	agents: HostAgentConfig[] | undefined,
 ): string | undefined {
 	return getLinkedIconKey(preset, agents) ?? getCommandIconKey(preset, agents);
+}
+
+/** A custom recipe can share the Gemini icon without sharing its launch behavior. */
+export function nativePresetProvider(
+	preset: PresetIconSource,
+	agents: HostAgentConfig[] = [],
+) {
+	const icon = resolveV2PresetIconKey(preset, agents);
+	const linked =
+		agents.find((agent) => agent.id === preset.agentId) ??
+		(preset.agentId === "gemini"
+			? agents.find((agent) => agent.presetId === "gemini")
+			: undefined);
+	if (linked?.presetId === "gemini") {
+		const command = [linked.command, ...linked.args].join(" ");
+		return !Object.keys(linked.env).length &&
+			(command === GEMINI_TERMINAL || isLegacyGeminiRecipe(linked))
+			? "gemini"
+			: undefined;
+	}
+	if (!linked) {
+		const command =
+			preset.commands?.length === 1 ? preset.commands[0] : undefined;
+		if (
+			(command &&
+				(command === GEMINI_TERMINAL || isLegacyGeminiCommand(command))) ||
+			(!preset.commands?.length && preset.agentId === "gemini")
+		)
+			return "gemini";
+	}
+	return icon === "claude" || icon === "codex" ? icon : undefined;
 }
