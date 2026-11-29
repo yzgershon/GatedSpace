@@ -175,14 +175,15 @@ const phaseNames = [
 	"Flock navigation",
 	"Tabs and questions",
 	"Project organizer",
+	"Compact workspaces",
 	"Package ARM64 installer",
 	"Verify packaged files",
-];
+] as const;
 const previousDurations = phaseNames.map((name) =>
 	steps.estimatedDuration(name),
 );
 async function phase(
-	name: string,
+	name: (typeof phaseNames)[number],
 	input: string,
 	outputs: string[],
 	action: () => Promise<void>,
@@ -190,6 +191,7 @@ async function phase(
 ) {
 	sourceUnchanged();
 	const index = phaseNames.indexOf(name);
+	assert.ok(index >= 0, `Unregistered installer phase: ${name}`);
 	const phaseStarted = Date.now();
 	const updateProgress = () => {
 		job.progress = phaseProgress(

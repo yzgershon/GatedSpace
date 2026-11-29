@@ -94,9 +94,35 @@ test("quota state replays and stays failed after a nominal success result", () =
 	);
 	expect(timeline.status).toBe("error");
 	expect(timeline.usageRecovery).toEqual(recovery);
+	expect(timeline.items.at(-1)).toMatchObject({
+		kind: "result",
+		usageLimit: true,
+	});
 	timeline = applyEvent(timeline, {
 		type: "local_usage_recovery",
 		recovery: null,
 	});
 	expect(timeline.usageRecovery).toBeNull();
+});
+
+test("the native transcript quota message keeps the time before the out-of-credits suffix", () => {
+	const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	const now = new Date(2026, 10, 28, 9).getTime();
+	const text = `You’ve hit your 5-hour limit · resets 1pm (${zone}) · out of usage credits`;
+	const message = { model: "<synthetic>", content: [{ type: "text", text }] };
+	expect(
+		claudeUsageLimit(event({ type: "assistant", message }), now)?.resetAt,
+	).toBe(new Date(2026, 10, 28, 13).getTime());
+	expect(
+		claudeUsageLimit(
+			event({ type: "assistant", message: { ...message, model: "opus" } }),
+			now,
+		),
+	).toBeNull();
+	expect(
+		claudeUsageLimit(
+			event({ type: "assistant", parent_tool_use_id: "child", message }),
+			now,
+		),
+	).toBeNull();
 });

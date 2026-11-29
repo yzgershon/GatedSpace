@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
+import type { AutopilotRun } from "../../../shared/autopilot";
 import {
+	awaitingReply,
 	createEnsembleInput,
 	type EnsembleAction,
 	type EnsembleGroup,
@@ -15,13 +17,26 @@ export interface EnsembleStorage {
 	load(): EnsembleGroup[];
 	save(groups: EnsembleGroup[]): void;
 }
+type DeliveryReceipt = Promise<void> | Promise<"waiting-reset" | undefined>;
 export interface EnsembleTransport {
 	list(): Promise<EnsembleSession[]>;
 	inspect(
 		member: EnsembleMember,
 		messageId?: string,
 	): Promise<EnsembleObservation>;
-	send(member: EnsembleMember, text: string, messageId: string): Promise<void>;
+	send(
+		member: EnsembleMember,
+		text: string,
+		messageId: string,
+		canSend?: () => boolean,
+	): DeliveryReceipt;
+	continueAfterReset?(
+		member: EnsembleMember,
+		messageId: string,
+		incidentId: string,
+		canResume: () => boolean,
+	): DeliveryReceipt;
+	refreshReset?(member: EnsembleMember): Promise<void>;
 	interrupt(member: EnsembleMember): Promise<void>;
 }
 
@@ -31,9 +46,11 @@ export class EnsembleEngine extends EventEmitter {
 	private pumping = false;
 	private again = false;
 	private disposed = false;
+	private resetChecks = new Map<string, number>();
 	constructor(
 		private storage: EnsembleStorage,
 		readonly transport: EnsembleTransport,
+		private readonly now = Date.now,
 	) {
 		super();
 		this.groups = storage.load();
@@ -45,7 +62,7 @@ export class EnsembleEngine extends EventEmitter {
 				changed = true;
 			}
 			for (const m of g.messages)
-				if (m.status === "sending" || m.status === "delivered") {
+				if (m.status === "sending" || awaitingReply(m.status)) {
 					m.status = "uncertain";
 					m.error =
 						"Delivery crossed a restart. Inspect the native conversation before resolving.";
@@ -56,6 +73,14 @@ export class EnsembleEngine extends EventEmitter {
 	}
 	list() {
 		return structuredClone(this.groups);
+	}
+	hasPendingWork() {
+		return this.groups.some(
+			(g) =>
+				g.status === "running" ||
+				(g.status === "paused" &&
+					g.messages.some((m) => awaitingReply(m.status))),
+		);
 	}
 	get(id: string) {
 		const group = this.groups.find((g) => g.id === id);
@@ -87,21 +112,22 @@ export class EnsembleEngine extends EventEmitter {
 			messageId,
 		});
 	}
-	async create(raw: unknown) {
+	async create(raw: unknown, autopilot?: AutopilotRun) {
 		const input = createEnsembleInput.parse(raw);
 		if (!input.members[input.commanderIndex])
 			throw new Error("Choose a coordinator from this team.");
+		const sessions = await this.transport.list();
 		if (this.groups.length >= 40)
 			throw new Error(
 				"Flock's local limit is 40 groups. Your existing groups are preserved.",
 			);
-		const sessions = await this.transport.list();
 		const members = input.members.map((m, i) => {
 			const session = sessions.find(
 				(s) =>
 					s.provider === m.provider &&
 					s.key === m.key &&
-					s.conversationId === m.conversationId,
+					(s.conversationId === m.conversationId ||
+						(autopilot && m.conversationId === null && s.cwd === m.cwd)),
 			);
 			if (!session)
 				throw new Error(
@@ -116,6 +142,7 @@ export class EnsembleEngine extends EventEmitter {
 			throw new Error("Each member must be a distinct conversation.");
 		const g: EnsembleGroup = {
 			...input,
+			autopilot,
 			id: randomUUID(),
 			members,
 			commanderId: members[input.commanderIndex].id,
@@ -162,7 +189,11 @@ export class EnsembleEngine extends EventEmitter {
 		this.event(g, "delivery", "Message queued", to, message.id);
 		return message.id;
 	}
-	async control(id: string, action: "start" | "pause" | "resume" | "stop") {
+	async control(
+		id: string,
+		action: "start" | "pause" | "resume" | "stop",
+		stopReason: "stopped" | "deadline" = "stopped",
+	): Promise<void> {
 		const g = this.get(id);
 		if (action === "pause") {
 			if (g.status !== "running") return;
@@ -176,6 +207,8 @@ export class EnsembleEngine extends EventEmitter {
 			return;
 		}
 		if (action === "stop") {
+			if (g.status === "completed" || g.status === "stopped") return;
+			if (g.autopilot) g.autopilot.endReason = stopReason;
 			g.status = "stopped";
 			for (const m of g.messages)
 				if (m.status === "queued") m.status = "cancelled";
@@ -185,14 +218,20 @@ export class EnsembleEngine extends EventEmitter {
 				"Stopped. Queued deliveries cancelled; owned active turns are being interrupted.",
 			);
 			this.save(g);
-			for (const m of g.messages.filter((m) =>
-				["sending", "delivered"].includes(m.status),
+			for (const m of g.messages.filter(
+				(m) => m.status === "sending" || awaitingReply(m.status),
 			)) {
 				const member = g.members.find((a) => a.id === m.to);
 				if (!member) continue;
 				try {
 					const state = await this.transport.inspect(member, m.id);
-					if (!state.intervened && state.status === "working")
+					if (
+						!state.intervened &&
+						(!member.conversationId ||
+							member.conversationId === state.conversationId) &&
+						(state.status === "working" ||
+							(g.autopilot && state.status === "attention"))
+					)
 						await this.transport.interrupt(member);
 				} catch {
 					/* No blind interrupt of a disconnected or replaced conversation. */
@@ -213,6 +252,8 @@ export class EnsembleEngine extends EventEmitter {
 				"This group has ended. Create a new group for further work.",
 			);
 		if (g.status === "running") return;
+		if (g.autopilot && g.autopilot.deadline <= this.now())
+			return this.control(id, "stop", "deadline");
 		if (g.messages.some((m) => m.status === "uncertain"))
 			throw new Error("Resolve uncertain deliveries before resuming.");
 		for (const other of this.groups.filter(
@@ -221,7 +262,9 @@ export class EnsembleEngine extends EventEmitter {
 				(o.status === "running" ||
 					(o.status === "paused" &&
 						o.messages.some((m) =>
-							["sending", "delivered", "uncertain"].includes(m.status),
+							["sending", "delivered", "waiting-reset", "uncertain"].includes(
+								m.status,
+							),
 						))),
 		)) {
 			if (
@@ -294,6 +337,10 @@ export class EnsembleEngine extends EventEmitter {
 	}
 	async addMember(id: string, input: EnsembleMember) {
 		const g = this.get(id);
+		if (g.autopilot)
+			throw new Error(
+				"Overnight Mode runs use the team in their review checkout.",
+			);
 		if (!["paused", "draft"].includes(g.status))
 			throw new Error("Pause before changing the team.");
 		if (g.members.filter((m) => !m.removed).length >= 6)
@@ -335,7 +382,9 @@ export class EnsembleEngine extends EventEmitter {
 			g.messages.some(
 				(m) =>
 					m.to === memberId &&
-					["sending", "delivered", "uncertain"].includes(m.status),
+					["sending", "delivered", "waiting-reset", "uncertain"].includes(
+						m.status,
+					),
 			) ||
 			g.tasks.some((t) => t.owner === memberId && t.status !== "done")
 		)
@@ -397,6 +446,17 @@ export class EnsembleEngine extends EventEmitter {
 		this.disposed = true;
 		this.removeAllListeners();
 	}
+	async enforceDeadlines() {
+		const expired = this.groups.filter(
+			(g) =>
+				g.autopilot &&
+				g.autopilot.deadline <= this.now() &&
+				(g.status === "running" || g.status === "paused"),
+		);
+		await Promise.all(
+			expired.map((g) => this.control(g.id, "stop", "deadline")),
+		);
+	}
 	async pump() {
 		if (this.pumping) {
 			this.again = true;
@@ -406,7 +466,7 @@ export class EnsembleEngine extends EventEmitter {
 		try {
 			do {
 				this.again = false;
-				for (const group of this.list().filter(
+				for (const group of this.groups.filter(
 					(g) => g.status === "running" || g.status === "paused",
 				))
 					await this.process(group.id);
@@ -417,8 +477,12 @@ export class EnsembleEngine extends EventEmitter {
 	}
 	private async process(id: string) {
 		let group = this.get(id);
-		for (const delivery of group.messages.filter(
-			(m) => m.status === "delivered",
+		if (group.autopilot && group.autopilot.deadline <= this.now()) {
+			await this.control(id, "stop", "deadline");
+			return;
+		}
+		for (const delivery of group.messages.filter((m) =>
+			awaitingReply(m.status),
 		)) {
 			const member = group.members.find((m) => m.id === delivery.to);
 			if (!member) continue;
@@ -430,7 +494,28 @@ export class EnsembleEngine extends EventEmitter {
 			}
 			group = this.get(id);
 			const message = group.messages.find((m) => m.id === delivery.id);
-			if (!message || message.status !== "delivered") continue;
+			if (!message || !awaitingReply(message.status)) continue;
+			if (group.status !== "running" && group.status !== "paused") return;
+			if (
+				group.autopilot &&
+				observation.usageLimit &&
+				!observation.intervened &&
+				observation.conversationId &&
+				(!member.conversationId ||
+					member.conversationId === observation.conversationId)
+			) {
+				const owner = group.members.find((m) => m.id === member.id);
+				if (!owner) continue;
+				owner.conversationId = observation.conversationId;
+				await this.handleUsageReset(
+					group,
+					group.autopilot,
+					owner,
+					message,
+					observation.usageLimit,
+				);
+				continue;
+			}
 			if (
 				observation.intervened ||
 				(member.conversationId &&
@@ -485,7 +570,17 @@ export class EnsembleEngine extends EventEmitter {
 			try {
 				const reply = parseCollaborationReply(message.reply ?? "");
 				current.actionsApplied = true;
-				for (const action of reply.actions) this.apply(next, message, action);
+				for (const [index, action] of reply.actions.entries()) {
+					if (
+						next.autopilot &&
+						action.type === "complete" &&
+						index !== reply.actions.length - 1
+					)
+						throw new Error(
+							"Complete must be the last action for this finding.",
+						);
+					this.apply(next, message, action);
+				}
 				this.save(next);
 			} catch (error) {
 				const failed = this.get(id);
@@ -514,7 +609,9 @@ export class EnsembleEngine extends EventEmitter {
 		if (group.status !== "running") return;
 		if (
 			!group.messages.some((message) =>
-				["queued", "sending", "delivered"].includes(message.status),
+				["queued", "sending", "delivered", "waiting-reset"].includes(
+					message.status,
+				),
 			)
 		) {
 			group.status = "paused";
@@ -528,7 +625,7 @@ export class EnsembleEngine extends EventEmitter {
 			group = this.get(id);
 			if (group.status !== "running") return;
 			const inFlight = group.messages.filter(
-				(m) => m.status === "sending" || m.status === "delivered",
+				(m) => m.status === "sending" || awaitingReply(m.status),
 			);
 			if (inFlight.length >= group.concurrency) return;
 			const member = group.members.find(
@@ -563,6 +660,21 @@ export class EnsembleEngine extends EventEmitter {
 			} catch {
 				continue;
 			}
+			group = this.get(id);
+			if (group.status !== "running") return;
+			if (
+				group.autopilot &&
+				(observation.status === "offline" ||
+					observation.status === "error" ||
+					(member.conversationId &&
+						observation.conversationId !== member.conversationId))
+			) {
+				group.status = "paused";
+				group.issue = `${member.title} needs to reconnect before its next assignment.`;
+				this.event(group, "issue", group.issue, member.id, queued.id);
+				this.save(group);
+				return;
+			}
 			if (observation.status !== "idle") continue;
 			if (
 				member.conversationId &&
@@ -573,23 +685,33 @@ export class EnsembleEngine extends EventEmitter {
 			if (group.status !== "running") return;
 			const message = group.messages.find((m) => m.id === queued.id);
 			if (message?.status !== "queued") continue;
+			if (group.autopilot && group.autopilot.deadline <= this.now()) {
+				await this.control(id, "stop", "deadline");
+				return;
+			}
 			message.status = "sending";
 			this.save(group);
 			try {
-				await this.transport.send(
+				const receipt = await this.transport.send(
 					member,
 					collaborationPrompt(group, message),
 					message.id,
+					group.autopilot
+						? () => this.canDispatch(id, message.id, "sending")
+						: undefined,
 				);
 				const sent = this.get(id);
 				const entry = sent.messages.find((m) => m.id === message.id);
 				if (entry && entry.status === "sending") {
-					entry.status = "delivered";
-					entry.deliveredAt = Date.now();
+					entry.status =
+						receipt === "waiting-reset" ? "waiting-reset" : "delivered";
+					if (entry.status === "delivered") entry.deliveredAt = Date.now();
 					this.event(
 						sent,
 						"delivery",
-						"Accepted by native session",
+						receipt === "waiting-reset"
+							? "Provider held this handoff at its usage limit"
+							: "Accepted by native session",
 						member.id,
 						message.id,
 					);
@@ -597,6 +719,8 @@ export class EnsembleEngine extends EventEmitter {
 				}
 			} catch (error) {
 				const failed = this.get(id);
+				if (failed.status === "stopped" || failed.status === "completed")
+					return;
 				const entry = failed.messages.find((m) => m.id === message.id);
 				if (entry) {
 					entry.status = "uncertain";
@@ -610,6 +734,130 @@ export class EnsembleEngine extends EventEmitter {
 				this.save(failed);
 				return;
 			}
+		}
+	}
+	private canDispatch(
+		id: string,
+		messageId: string,
+		status: "sending" | "waiting-reset",
+	) {
+		const group = this.groups.find((g) => g.id === id);
+		return (
+			!this.disposed &&
+			group?.status === "running" &&
+			!!group.autopilot &&
+			group.autopilot.deadline > this.now() &&
+			group.messages.some((m) => m.id === messageId && m.status === status)
+		);
+	}
+
+	private async handleUsageReset(
+		group: EnsembleGroup,
+		run: AutopilotRun,
+		member: EnsembleMember,
+		message: EnsembleMessage,
+		limit: NonNullable<EnsembleObservation["usageLimit"]>,
+	) {
+		const messageId = message.id;
+		const newlyWaiting = message.status !== "waiting-reset";
+		message.status = "waiting-reset";
+		let incident = run.recoveries.find(
+			(r) => r.messageId === messageId && r.incidentId === limit.id,
+		);
+		if (!incident) {
+			incident = { messageId, incidentId: limit.id, resetAt: limit.resetAt };
+			run.recoveries.push(incident);
+			this.event(
+				group,
+				"state",
+				"Waiting for the provider usage reset",
+				member.id,
+				messageId,
+			);
+			this.save(group);
+		} else if (newlyWaiting || incident.resetAt !== limit.resetAt) {
+			incident.resetAt = limit.resetAt;
+			this.save(group);
+		}
+		if (group.status !== "running" || incident.attemptedAt) return;
+		const reset = incident.resetAt;
+		const alreadyUsed = run.recoveries.some(
+			(r) =>
+				r.attemptedAt &&
+				r.resetAt !== null &&
+				reset !== null &&
+				r.resetAt >= reset &&
+				group.messages.some((m) => m.id === r.messageId && m.to === member.id),
+		);
+		if (reset === null || alreadyUsed) {
+			if (
+				(this.resetChecks.get(member.key) ?? -Infinity) + 60_000 <=
+				this.now()
+			) {
+				this.resetChecks.set(member.key, this.now());
+				void this.transport.refreshReset?.(member).catch(() => {});
+			}
+			return;
+		}
+		if (this.now() < reset + 1000) return;
+		// A shared account can hit another window while this computer sleeps.
+		// Inspect the fresh session and journal again after the quota lookup.
+		if (
+			this.transport.refreshReset &&
+			(this.resetChecks.get(member.key) ?? -Infinity) < reset + 1000
+		) {
+			this.resetChecks.set(member.key, this.now());
+			await this.transport.refreshReset(member).catch(() => {});
+			this.again = true;
+			return;
+		}
+		const canResume = () =>
+			this.canDispatch(group.id, messageId, "waiting-reset");
+		if (!canResume()) return;
+		incident.attemptedAt = this.now();
+		this.event(
+			group,
+			"state",
+			"Continuing after the usage reset",
+			member.id,
+			messageId,
+		);
+		this.save(group);
+		try {
+			if (!this.transport.continueAfterReset)
+				throw new Error("Reconnect the native session to continue.");
+			const receipt = await this.transport.continueAfterReset(
+				member,
+				messageId,
+				limit.id,
+				canResume,
+			);
+			const current = this.get(group.id);
+			const entry = current.messages.find((m) => m.id === messageId);
+			if (
+				receipt !== "waiting-reset" &&
+				entry?.status === "waiting-reset" &&
+				(current.status === "running" || current.status === "paused")
+			) {
+				entry.status = "delivered";
+				entry.deliveredAt ??= Date.now();
+				this.save(current);
+			}
+		} catch (error) {
+			const current = this.get(group.id);
+			if (current.status === "stopped" || current.status === "completed")
+				return;
+			const message = current.messages.find((m) => m.id === messageId);
+			if (!message || !awaitingReply(message.status)) return;
+			message.status = "uncertain";
+			message.error =
+				error instanceof Error
+					? error.message
+					: "The continuation could not be confirmed.";
+			current.status = "paused";
+			current.issue = message.error;
+			this.event(current, "issue", message.error, member.id, messageId);
+			this.save(current);
 		}
 	}
 	private apply(
@@ -716,6 +964,8 @@ export class EnsembleEngine extends EventEmitter {
 				throw new Error("Review must reference an existing artifact revision.");
 			artifact.reviews.push({
 				author: actor,
+				verdict: action.verdict,
+				verification: action.verification,
 				text: action.text,
 				version: action.version,
 				at: Date.now(),
@@ -754,13 +1004,78 @@ export class EnsembleEngine extends EventEmitter {
 		if (
 			g.tasks.some((t) => t.status !== "done") ||
 			g.messages.some((m) =>
-				["queued", "sending", "delivered", "uncertain"].includes(m.status),
+				[
+					"queued",
+					"sending",
+					"delivered",
+					"waiting-reset",
+					"uncertain",
+				].includes(m.status),
 			)
 		)
 			throw new Error(
 				"Finish the open tasks and deliveries before completing.",
 			);
 		g.result = { artifactId: artifact.id, text: action.text, at: Date.now() };
+		if (g.autopilot) {
+			const run = g.autopilot;
+			const review = artifact.reviews.findLast(
+				(r) =>
+					r.version === artifact.versions.length &&
+					r.author !== artifact.versions.at(-1)?.author,
+			);
+			if (review?.verdict !== "pass" || !review.verification)
+				throw new Error(
+					"The current finding needs a passing independent review with verification evidence.",
+				);
+			if (run.rounds.some((r) => r.artifactId === artifact.id))
+				throw new Error(
+					"This finding was already counted. Use a new artifact for the next finding.",
+				);
+			const outcome = action.outcome ?? "fixed";
+			run.rounds.push({
+				artifactId: artifact.id,
+				version: artifact.versions.length,
+				title: artifact.title,
+				reviewer: review.author,
+				verification: review.verification,
+				summary: action.text,
+				outcome,
+				at: Date.now(),
+			});
+			const budgetLeft =
+				g.messages.filter((m) => m.status !== "cancelled").length <
+				g.maxMessages;
+			if (
+				outcome === "fixed" &&
+				run.rounds.length < run.maxFixes &&
+				budgetLeft
+			) {
+				g.result = undefined;
+				this.addMessage(
+					g,
+					"user",
+					g.commanderId,
+					"Continue the approved maintenance goal. Find the next distinct reproducible issue, or close with a reviewed no-findings report.",
+					"brief",
+					message.id,
+				);
+				this.event(
+					g,
+					"state",
+					"Reviewed fix recorded. Starting the next investigation.",
+					actor,
+					message.id,
+				);
+				return;
+			}
+			run.endReason =
+				outcome === "no-findings"
+					? "no-findings"
+					: run.rounds.length >= run.maxFixes
+						? "fix-limit"
+						: "delivery-limit";
+		}
 		g.status = "completed";
 		this.event(
 			g,

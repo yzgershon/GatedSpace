@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { StartAutopilotInput } from "../../../shared/autopilot";
 import type {
 	createEnsembleInput,
 	EnsembleMember,
@@ -7,6 +8,9 @@ import type {
 } from "../../../shared/ensemble";
 
 export interface EnsembleActions {
+	startAutopilot?(input: StartAutopilotInput): Promise<string>;
+	reviewFiles?(id: string): Promise<string[]>;
+	openReviewFolder?(id: string): Promise<void>;
 	create(input: z.input<typeof createEnsembleInput>): Promise<string>;
 	control(
 		id: string,

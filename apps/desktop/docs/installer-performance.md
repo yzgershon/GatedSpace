@@ -117,3 +117,22 @@ The changed packaging TypeScript also passed a targeted type check. Both workflo
 passed actionlint 1.7.12. Keep the usual isolated committed snapshot and per-release
 receipts, and compare the next actual personal/public installer sizes and workflow
 phase timings with this baseline.
+
+## First optimized personal release: 1.18.69
+
+The verified personal ARM64 installer from source `9208e3d43` is 360,264,976 bytes,
+down from 397,702,203 bytes: **37.4 MB smaller (9.41%)**. This is the final NSIS
+installer, not the earlier compressed-payload benchmark.
+
+The complete local job took **8m35.7s**, compared with 9m00.6s for 1.18.68
+(24.9 seconds faster). Compilation took 116.8s; packaging took 278.9s versus
+295.7s previously. This run included a temporary Windows output-file lock, which
+electron-builder recovered from automatically, plus the new compact-workspace UI
+checks. Native dependency validation reused its cache and took 0.8s.
+
+Seven interface suites, packaged native/bundle checks, archive/hash/blockmap and
+copy checks, and Update discovery passed. The app was not installed or restarted.
+Evidence is in `.tmp/personal-1.18.69-job/`, including `comparison.json`,
+`timings.json`, `receipt.json`, `completed-features.json`, and `discovery.json`.
+The public x64/ARM64 builds are a separate measurement and are still running;
+these personal results do not establish a warm-cache CI time.

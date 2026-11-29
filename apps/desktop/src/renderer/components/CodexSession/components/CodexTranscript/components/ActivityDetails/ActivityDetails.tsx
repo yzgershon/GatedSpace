@@ -7,7 +7,16 @@ export function ActivityDetails({
 	item,
 	running,
 }: {
-	item: CodexItem;
+	item: Pick<
+		CodexItem,
+		| "command"
+		| "input"
+		| "text"
+		| "changes"
+		| "images"
+		| "exitCode"
+		| "activityType"
+	>;
 	running: boolean;
 }) {
 	const [copied, setCopied] = useState(false);

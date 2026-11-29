@@ -122,7 +122,9 @@ export function TeamMap({
 						</span>
 						<span className="en-delivery-state">
 							{message.kind === "review" ? "Review · " : ""}
-							{message.status}
+							{message.status === "waiting-reset"
+								? "Waiting for reset"
+								: message.status}
 						</span>
 						<ArrowUpRight size={13} />
 					</button>

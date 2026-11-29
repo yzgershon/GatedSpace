@@ -24,6 +24,7 @@ export const SETTING_ITEM_ID = {
 	APPEARANCE_TERMINAL_FONT: "appearance-terminal-font",
 	APPEARANCE_SCALE: "appearance-scale",
 	APPEARANCE_WORKSPACE_ORDER: "appearance-workspace-order",
+	APPEARANCE_CLAUDE_LAYOUT: "appearance-claude-layout",
 
 	RINGTONES_NOTIFICATION: "ringtones-notification",
 	RINGTONES_MATRIX: "ringtones-matrix",
@@ -140,6 +141,7 @@ export const SETTING_ITEM_VARIANT: Record<SettingItemId, SettingVariant> = {
 	[SETTING_ITEM_ID.APPEARANCE_TERMINAL_FONT]: "shared",
 	[SETTING_ITEM_ID.APPEARANCE_SCALE]: "shared",
 	[SETTING_ITEM_ID.APPEARANCE_WORKSPACE_ORDER]: "shared",
+	[SETTING_ITEM_ID.APPEARANCE_CLAUDE_LAYOUT]: "shared",
 
 	[SETTING_ITEM_ID.RINGTONES_NOTIFICATION]: "shared",
 	[SETTING_ITEM_ID.RINGTONES_MATRIX]: "shared",
@@ -419,6 +421,21 @@ export const SETTINGS_ITEMS: SettingsItem[] = [
 			"night",
 			"system",
 			"visual",
+		],
+	},
+	{
+		id: SETTING_ITEM_ID.APPEARANCE_CLAUDE_LAYOUT,
+		section: "appearance",
+		title: "Claude session layout",
+		description:
+			"Choose the conversation or editor timeline for Claude sessions",
+		keywords: [
+			"claude",
+			"chat",
+			"conversation",
+			"editor",
+			"timeline",
+			"bubbles",
 		],
 	},
 	{

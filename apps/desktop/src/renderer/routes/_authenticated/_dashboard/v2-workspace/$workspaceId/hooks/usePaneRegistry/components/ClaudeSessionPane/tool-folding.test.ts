@@ -7,8 +7,15 @@
  * exactly that reason.
  */
 import { describe, expect, test } from "bun:test";
+import type { ClaudeStreamEvent } from "shared/claude-session/events";
 import type { ToolItem } from "shared/claude-session/timeline";
-import { foldRuns, foldSummary } from "./tool-folding";
+import { buildTimeline } from "shared/claude-session/timeline";
+import {
+	conversationItems,
+	foldRuns,
+	foldSummary,
+	itemsWithRecoveryCard,
+} from "./tool-folding";
 
 function tool(
 	name: string,
@@ -39,6 +46,94 @@ function call(
 		toolUseId: `u-${name}-${n}`,
 	};
 }
+
+test("Conversation shows individual calls and real replies without completed-turn receipts", () => {
+	const tools = [
+		call("Read", 1),
+		call("Bash", 2, { status: "error" }),
+		call("Edit", 3, { status: "running" }),
+	];
+	const text = {
+		kind: "text",
+		id: "final",
+		text: "Done with the change",
+		parentToolUseId: null,
+	} as const;
+	const result = {
+		kind: "result",
+		id: "r",
+		result: text.text,
+		isError: false,
+		numTurns: 1,
+		durationMs: 11000,
+		costUsd: 0,
+	} as const;
+	expect(conversationItems([...tools, text, result])).toEqual([...tools, text]);
+	expect(conversationItems([result])).toEqual([{ ...text, id: "r" }]);
+	const update = { ...text, id: "update", text: "Checking the file." };
+	expect(conversationItems([update, tools[0], { ...result, at: 20 }])).toEqual([
+		update,
+		tools[0],
+		{ ...text, id: "r", at: 20 },
+	]);
+	expect(
+		conversationItems([
+			update,
+			text,
+			{ ...result, result: `${update.text}\n\n${text.text}` },
+		]),
+	).toEqual([update, text]);
+	expect(conversationItems([{ ...result, result: "" }])).toEqual([]);
+	expect(conversationItems([{ ...result, isError: true }])).toEqual([
+		{ ...result, isError: true },
+	]);
+});
+
+test("only the current quota notice and its failed summary are replaced by a visible card", () => {
+	const quota = {
+		type: "assistant",
+		error: "rate_limit",
+		message: {
+			content: [{ type: "text", text: "You've hit your 5-hour limit" }],
+		},
+	};
+	const result = {
+		type: "result",
+		is_error: true,
+		result: "",
+		errors: [],
+		total_cost_usd: 1,
+		duration_ms: 50,
+		num_turns: 1,
+	};
+	const timeline = buildTimeline([
+		{ type: "local_user_message", id: "old", text: "First" },
+		{ ...quota, uuid: "old-limit" },
+		{ ...result, uuid: "old-failure" },
+		{ type: "local_user_message", id: "new", text: "Next" },
+		{
+			type: "assistant",
+			uuid: "quote",
+			message: {
+				model: "opus",
+				content: [{ type: "text", text: "You've hit your 5-hour limit" }],
+			},
+		},
+		{ ...quota, uuid: "new-limit" },
+		{ ...result, uuid: "new-failure" },
+		{ ...result, uuid: "other", errors: ["Connection lost"] },
+	] as ClaudeStreamEvent[]);
+	expect(itemsWithRecoveryCard(timeline.items, false)).toBe(timeline.items);
+	expect(itemsWithRecoveryCard(timeline.items, true).map((i) => i.id)).toEqual([
+		"old",
+		"old-limit:0",
+		"old-failure",
+		"new",
+		"quote:0",
+		"other",
+	]);
+	expect(timeline.items).toHaveLength(8);
+});
 
 describe("foldSummary", () => {
 	test("counts each tool by its own verb and noun", () => {

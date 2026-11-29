@@ -1,4 +1,9 @@
 import { expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AutopilotRun } from "../../../shared/autopilot";
 import type {
 	EnsembleGroup,
 	EnsembleMember,
@@ -7,11 +12,16 @@ import type {
 } from "../../../shared/ensemble";
 import { EnsembleEngine, type EnsembleTransport } from "./engine";
 import { parseCollaborationReply } from "./protocol";
+import { EnsembleFileStorage } from "./storage";
 
 const reply = (actions: unknown[] = []) =>
 	`\`\`\`ensemble\n${JSON.stringify({ summary: "Contribution", actions })}\n\`\`\``;
 function setup(
-	options: { persisted?: EnsembleGroup[]; sameFolder?: boolean } = {},
+	options: {
+		persisted?: EnsembleGroup[];
+		sameFolder?: boolean;
+		now?: () => number;
+	} = {},
 ) {
 	let saved = options.persisted ?? [];
 	let failSave = false;
@@ -61,16 +71,20 @@ function setup(
 			},
 		},
 		transport,
+		options.now,
 	);
 	engine.on("fault", () => {});
-	const create = () =>
-		engine.create({
-			title: "Test team",
-			goal: "Write and review a launch brief",
-			criteria: "Independently reviewed deliverable",
-			members: sessions,
-			commanderIndex: 0,
-		});
+	const create = (autopilot?: AutopilotRun) =>
+		engine.create(
+			{
+				title: "Test team",
+				goal: "Write and review a launch brief",
+				criteria: "Independently reviewed deliverable",
+				members: sessions,
+				commanderIndex: 0,
+			},
+			autopilot,
+		);
 	const finish = (key: string, actions: unknown[] = []) => {
 		const state = states.get(key);
 		if (!state) throw new Error("Unknown test session");
@@ -417,4 +431,244 @@ test("a journal failure after provider acceptance stops dispatch and preserves a
 	expect(f.saved()[0].messages[0].status).toBe("sending");
 	await f.engine.pump();
 	expect(f.sent).toHaveLength(1);
+});
+
+function runOptions(deadline = Date.now() + 8 * 3_600_000): AutopilotRun {
+	return {
+		requestId: randomUUID(),
+		workspaceId: "w",
+		branch: "autopilot/test",
+		baseCommit: "abcd",
+		worktree: "C:/review",
+		deadline,
+		maxFixes: 2,
+		rounds: [],
+		recoveries: [],
+	};
+}
+
+test.each([
+	false,
+	true,
+])("stopping an Autopilot run interrupts its own pending approval, human takeover=%s", async (intervened) => {
+	const f = setup();
+	const id = await f.create(runOptions());
+	await f.engine.control(id, "start");
+	await settle(f.engine);
+	f.states.set("pane0", {
+		status: "attention",
+		conversationId: f.sessions[0].conversationId,
+		intervened,
+	});
+	await f.engine.control(id, "stop");
+	expect(f.interrupted).toEqual(intervened ? [] : ["pane0"]);
+});
+
+async function finishFinding(
+	f: ReturnType<typeof setup>,
+	artifactId: string,
+	outcome: "fixed" | "no-findings",
+	verdict = "pass",
+) {
+	f.finish("pane0", [
+		{
+			type: "artifact",
+			id: artifactId,
+			title: artifactId,
+			body: "Reproduction, change and evidence.",
+		},
+		{ type: "send", to: "m2", text: "Check the fix." },
+	]);
+	await settle(f.engine);
+	f.finish("pane1", [
+		{
+			type: "review",
+			artifactId,
+			version: 1,
+			verdict,
+			text: "Checked independently",
+			verification: "Ran the focused regression suite.",
+		},
+		{ type: "send", to: "m1", text: "Review recorded." },
+	]);
+	await settle(f.engine);
+	f.finish("pane0", [
+		{ type: "complete", artifactId, outcome, text: "Investigation finished." },
+	]);
+	await settle(f.engine);
+}
+test.each([
+	"fixed",
+	"no-findings",
+] as const)("Autopilot records independent evidence and ends at %s", async (last) => {
+	const f = setup();
+	const id = await f.create(runOptions());
+	await f.engine.control(id, "start");
+	await settle(f.engine);
+	if (last === "fixed") {
+		await finishFinding(f, "first", "fixed");
+		expect(f.engine.get(id).autopilot?.rounds).toHaveLength(1);
+		expect(f.engine.get(id).status).toBe("running");
+		expect(f.sent.at(-1)?.text).toContain("next distinct reproducible issue");
+	}
+	await finishFinding(f, "last", last);
+	const group = f.engine.get(id);
+	expect(group.status).toBe("completed");
+	expect(group.autopilot?.endReason).toBe(
+		last === "fixed" ? "fix-limit" : "no-findings",
+	);
+	expect(group.autopilot?.rounds.at(-1)).toMatchObject({
+		reviewer: "m2",
+		verification: "Ran the focused regression suite.",
+	});
+	const dir = mkdtempSync(join(tmpdir(), "gs-autopilot-journal-"));
+	try {
+		const disk = new EnsembleFileStorage(dir);
+		disk.save([group]);
+		expect(disk.load()[0].autopilot).toEqual(group.autopilot);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+test("a reviewer requesting changes cannot credit a fix", async () => {
+	const f = setup();
+	const id = await f.create(runOptions());
+	await f.engine.control(id, "start");
+	await settle(f.engine);
+	await finishFinding(f, "retry", "fixed", "changes-requested");
+	expect(f.engine.get(id).autopilot?.rounds).toHaveLength(0);
+	expect(f.engine.get(id).issue).toContain("passing independent review");
+});
+test("Autopilot waits for real distinct resets, deduplicates them, and respects pause and stop", async () => {
+	let now = 100_000;
+	const f = setup({ now: () => now });
+	const sends: string[] = [];
+	let lookups = 0;
+	f.engine.transport.continueAfterReset = async (
+		_member,
+		_message,
+		incident,
+		allowed,
+	) => {
+		expect(allowed()).toBe(true);
+		sends.push(incident);
+	};
+	f.engine.transport.refreshReset = async () => {
+		lookups++;
+	};
+	const id = await f.create(runOptions(now + 90_000));
+	await f.engine.control(id, "start");
+	await settle(f.engine);
+	const block = (incident: string, resetAt: number | null) =>
+		f.states.set("pane0", {
+			status: "error",
+			conversationId: "conversation0",
+			usageLimit: { id: incident, resetAt },
+		});
+	block("first", null);
+	await settle(f.engine);
+	expect(lookups).toBe(1);
+	expect(sends).toEqual([]);
+	block("first", now + 5_000);
+	await settle(f.engine);
+	await f.engine.control(id, "pause");
+	now += 8_000;
+	await settle(f.engine);
+	expect(sends).toEqual([]);
+	await f.engine.control(id, "resume");
+	await settle(f.engine);
+	await settle(f.engine);
+	expect(sends).toEqual(["first"]);
+	block("second", 105_000);
+	await settle(f.engine);
+	expect(sends).toEqual(["first"]);
+	block("second", now + 5_000);
+	now += 7_000;
+	await settle(f.engine);
+	expect(sends).toEqual(["first", "second"]);
+	block("third", now + 2_000);
+	await f.engine.control(id, "stop");
+	now += 4_000;
+	await settle(f.engine);
+	expect(sends).toEqual(["first", "second"]);
+	expect(f.sent).toHaveLength(1);
+});
+test.each([
+	"deadline",
+	"takeover",
+	"restart",
+	"pause during reconnect",
+] as const)("a waiting Autopilot respects %s", async (mode) => {
+	let now = 100_000;
+	const f = setup({ now: () => now });
+	let resumed = 0;
+	const id = await f.create(runOptions(now + 20_000));
+	f.engine.transport.continueAfterReset = async (
+		_m,
+		_msg,
+		_incident,
+		allowed,
+	) => {
+		if (mode === "pause during reconnect") await f.engine.control(id, "pause");
+		if (!allowed()) throw new Error("Run paused before continuation");
+		resumed++;
+	};
+	await f.engine.control(id, "start");
+	await settle(f.engine);
+	f.states.set("pane0", {
+		status: "error",
+		conversationId: "conversation0",
+		usageLimit: { id: "first", resetAt: now + 5_000 },
+		intervened: mode === "takeover",
+	});
+	await settle(f.engine);
+	if (mode === "restart") {
+		const reboot = setup({ persisted: f.saved(), now: () => now });
+		await settle(reboot.engine);
+		expect(reboot.engine.get(id).status).toBe("paused");
+		expect(reboot.engine.get(id).messages[0].status).toBe("uncertain");
+		expect(reboot.sent).toHaveLength(0);
+	} else {
+		now += mode === "deadline" ? 40_000 : 10_000;
+		await settle(f.engine);
+		expect(f.engine.get(id).status).toBe(
+			mode === "deadline" ? "stopped" : "paused",
+		);
+		if (mode === "deadline")
+			expect(f.engine.get(id).autopilot?.endReason).toBe("deadline");
+	}
+	expect(resumed).toBe(0);
+});
+
+test("an extended provider window at wake time postpones continuation", async () => {
+	let now = 100_000;
+	const f = setup({ now: () => now });
+	const id = await f.create(runOptions(now + 100_000));
+	const state = {
+		status: "error" as const,
+		conversationId: "conversation0",
+		usageLimit: { id: "quota", resetAt: 110_000 },
+	};
+	let attempts = 0,
+		lookups = 0;
+	f.engine.transport.continueAfterReset = async () => {
+		attempts++;
+	};
+	f.engine.transport.refreshReset = async () => {
+		if (++lookups === 1)
+			f.states.set("pane0", {
+				...state,
+				usageLimit: { id: "quota", resetAt: 145_000 },
+			});
+	};
+	await f.engine.control(id, "start");
+	await settle(f.engine);
+	f.states.set("pane0", state);
+	now = 120_000;
+	await settle(f.engine);
+	expect(attempts).toBe(0);
+	expect(f.engine.get(id).autopilot?.recoveries[0].resetAt).toBe(145_000);
+	now = 148_000;
+	await settle(f.engine);
+	expect(attempts).toBe(1);
 });

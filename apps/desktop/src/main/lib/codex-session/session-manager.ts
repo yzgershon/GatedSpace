@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { open } from "node:fs/promises";
 import { basename, extname } from "node:path";
+import { COMPUTER_ENABLED_MESSAGE } from "shared/computer-use";
 import { chatImageUrlSchema, MAX_CHAT_IMAGES } from "shared/image-attachments";
 import { z } from "zod";
 import {
@@ -48,6 +49,7 @@ import type { AsyncQuestionInput } from "./questions";
 import { CodexRpcError, CodexTransport } from "./transport";
 
 export interface StartCodexSession {
+	skipAutoTitle?: boolean;
 	workspaceId?: string;
 	key: string;
 	cwd: string;
@@ -70,7 +72,7 @@ export class CodexSessionManager extends EventEmitter {
 			sessionEvents.usageBlocked(key, Boolean(recovery));
 			this.publish(state);
 		},
-		resume: async (key) => {
+		resume: async (key, message = USAGE_CONTINUE_MESSAGE) => {
 			let state = this.require(key);
 			if (state.approvals.length)
 				throw new Error(
@@ -79,6 +81,7 @@ export class CodexSessionManager extends EventEmitter {
 			if (state.status === "error") {
 				if (!state.threadId)
 					throw new Error("Reconnect this session before continuing.");
+				const expectedThread = state.threadId;
 				state = await this.start({
 					key,
 					cwd: state.cwd,
@@ -88,12 +91,16 @@ export class CodexSessionManager extends EventEmitter {
 					effort: state.effort,
 					accountId: state.accountId,
 				});
+				if (state.threadId !== expectedThread || state.approvals.length)
+					throw new Error(
+						"Review the reconnected conversation before continuing.",
+					);
 			}
 			if (!this.usageRecovery.isContinuing(key))
 				throw new Error("Continuation canceled.");
 			await this.send({
 				key,
-				text: USAGE_CONTINUE_MESSAGE,
+				text: message,
 				usageContinuation: true,
 				model: state.model,
 				effort: state.effort,
@@ -604,7 +611,9 @@ export class CodexSessionManager extends EventEmitter {
 						: "thread/start",
 					{
 						developerInstructions: [
-							sessionNamingInstructions(`codex:${input.key}`),
+							input.skipAutoTitle
+								? ""
+								: sessionNamingInstructions(`codex:${input.key}`),
 							computerUseInstructions(input.key),
 							input.workspaceId
 								? browserInstructions(`codex:${input.key}`)
@@ -648,7 +657,7 @@ export class CodexSessionManager extends EventEmitter {
 			if (state.threadId) {
 				this.names.open(
 					{ provider: "codex", id: state.threadId },
-					!id || !!input.forkSession,
+					!input.skipAutoTitle && (!id || !!input.forkSession),
 				);
 				this.names.bind("codex", input.key, state.threadId);
 			}
@@ -825,9 +834,15 @@ export class CodexSessionManager extends EventEmitter {
 		steerIfWorking?: boolean;
 		/** Internal continuation only; ordinary messages cancel any pending resume. */
 		usageContinuation?: boolean;
+		canSend?: () => boolean;
 	}) {
 		if (input.steerIfWorking) await this.turnStarts.get(input.key);
 		const state = this.require(input.key);
+		if (
+			input.canSend &&
+			(state.status !== "idle" || state.approvals.length || !input.canSend())
+		)
+			throw new Error("The run or conversation changed before delivery.");
 		z.array(chatImageUrlSchema)
 			.max(MAX_CHAT_IMAGES)
 			.parse(input.images ?? []);
@@ -895,6 +910,7 @@ export class CodexSessionManager extends EventEmitter {
 							};
 			if (
 				this.sessions.get(input.key) !== state ||
+				(input.canSend && !input.canSend()) ||
 				(input.usageContinuation && !this.usageRecovery.isContinuing(input.key))
 			)
 				throw new Error("Continuation canceled.");
@@ -1463,7 +1479,7 @@ export class CodexSessionManager extends EventEmitter {
 			state,
 			`computer:${randomUUID()}`,
 			{},
-			"I clicked Enable computer control for this pane. Continue the desktop task I requested. This does not approve unrelated or consequential actions.",
+			COMPUTER_ENABLED_MESSAGE,
 		);
 	}
 	private async deliverQuestionAnswer(

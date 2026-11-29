@@ -1,6 +1,4 @@
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
-	ChevronRight,
 	FileText,
 	Globe,
 	Image,
@@ -10,7 +8,7 @@ import {
 	SquareTerminal,
 	Wrench,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { ActivityDisclosure } from "renderer/components/SessionConversation/ActivityDisclosure";
 import type { CodexItem } from "shared/codex-session/types";
 import {
 	activityKind,
@@ -39,9 +37,6 @@ export function ActivityRow({
 	item: CodexItem;
 	activeTurn: boolean;
 }) {
-	const [open, setOpen] = useState(false);
-	const reduced = useReducedMotion();
-	const id = useId();
 	const running = activeTurn && item.status === "inProgress";
 	const failed =
 		item.status === "failed" ||
@@ -57,58 +52,35 @@ export function ActivityRow({
 			: undefined);
 	const label = activityLabel(item, running);
 	return (
-		<div
-			className={`codex-action ${running ? "is-active" : ""} ${failed ? "is-failed" : ""}`}
+		<ActivityDisclosure
+			icon={Icon}
+			label={label}
+			running={running}
+			failed={
+				failed
+					? item.status === "declined"
+						? "Declined"
+						: "Failed"
+					: undefined
+			}
+			meta={
+				<>
+					{" "}
+					{(stats.added > 0 || stats.removed > 0) && (
+						<span className="codex-diff-stats">
+							<b>+{stats.added}</b>
+							<em>−{stats.removed}</em>
+						</span>
+					)}
+					{duration !== undefined && (
+						<span className="codex-action-time">
+							{formatDuration(duration)}
+						</span>
+					)}
+				</>
+			}
 		>
-			<button
-				type="button"
-				className="codex-action-trigger"
-				aria-expanded={open}
-				aria-controls={id}
-				onClick={() => setOpen(!open)}
-				title={label}
-			>
-				<span className="codex-action-mark">
-					<Icon size={16} />
-					{running && <span className="codex-action-motion" />}
-				</span>
-				<span className="codex-action-label">{label}</span>
-				{failed && (
-					<span className="codex-tool-error">
-						{item.status === "declined" ? "Declined" : "Failed"}
-					</span>
-				)}
-				{(stats.added > 0 || stats.removed > 0) && (
-					<span className="codex-diff-stats">
-						<b>+{stats.added}</b>
-						<em>−{stats.removed}</em>
-					</span>
-				)}
-				{duration !== undefined && (
-					<span className="codex-action-time">{formatDuration(duration)}</span>
-				)}
-				<ChevronRight
-					size={13}
-					className={`codex-disclosure ${open ? "is-open" : ""}`}
-				/>
-			</button>
-			<AnimatePresence initial={false}>
-				{open && (
-					<motion.div
-						id={id}
-						className="codex-reveal"
-						initial={{ height: 0, opacity: 0 }}
-						animate={{ height: "auto", opacity: 1 }}
-						exit={{ height: 0, opacity: 0 }}
-						transition={{
-							duration: reduced ? 0 : 0.25,
-							ease: [0.22, 1, 0.36, 1],
-						}}
-					>
-						<ActivityDetails item={item} running={running} />
-					</motion.div>
-				)}
-			</AnimatePresence>
-		</div>
+			<ActivityDetails item={item} running={running} />
+		</ActivityDisclosure>
 	);
 }

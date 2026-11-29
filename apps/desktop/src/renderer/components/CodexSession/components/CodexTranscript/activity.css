@@ -388,7 +388,9 @@
 	scrollbar-gutter: stable;
 	overscroll-behavior: contain;
 }
-.codex-native .codex-tool-details .codex-shell-content {
+:is(.codex-native, .claude-conversation)
+	.codex-tool-details
+	.codex-shell-content {
 	margin: 0;
 	padding: 8px 16px 20px;
 	max-height: none;
@@ -417,7 +419,7 @@
 	color: var(--foreground);
 	background: var(--accent);
 }
-.codex-native .codex-tool-details pre {
+:is(.codex-native, .claude-conversation) .codex-tool-details pre {
 	border-radius: 0;
 	margin: 0;
 	background: transparent;
@@ -427,7 +429,7 @@
 	line-height: 1.75;
 	overflow-wrap: anywhere;
 }
-.codex-native .codex-tool-command {
+:is(.codex-native, .claude-conversation) .codex-tool-command {
 	color: var(--foreground);
 	border-bottom: 1px solid color-mix(in srgb, var(--foreground) 4%, transparent);
 }

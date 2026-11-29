@@ -176,3 +176,39 @@ test("late reset results from an old incident cannot update a new incident", asy
 	await lookup;
 	expect(f.service.get("pane")).toEqual(latest);
 });
+
+test("owned continuation requires the current incident, a real elapsed reset, and a still-active run", async () => {
+	let now = 100_000;
+	let active = true;
+	const sent: string[] = [];
+	const service = new UsageRecovery(
+		{
+			changed: () => {},
+			reset: async () => null,
+			resume: async (key, message) => {
+				await Promise.resolve();
+				if (service.isContinuing(key) && message) sent.push(message);
+			},
+		},
+		() => now,
+	);
+	const state = service.block("p", "Usage limit", now + 3000);
+	const context = {
+		incidentId: state.id,
+		message: "Owned handoff",
+		canResume: () => active,
+	};
+	await expect(service.continue("p", context)).rejects.toThrow("changed");
+	now += 5000;
+	await expect(
+		service.continue("p", { ...context, incidentId: "stale" }),
+	).rejects.toThrow("changed");
+	const pending = service.continue("p", context);
+	active = false;
+	await pending;
+	expect(sent).toEqual([]);
+	active = true;
+	const fresh = service.block("p", "New limit", now - 1001);
+	await service.continue("p", { ...context, incidentId: fresh.id });
+	expect(sent).toEqual(["Owned handoff"]);
+});

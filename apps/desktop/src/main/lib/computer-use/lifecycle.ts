@@ -12,7 +12,10 @@ export function installComputerUseLifecycle() {
 	app.on("before-quit", stop);
 }
 
-export function enableComputerUse(key: string) {
+export function enableComputerUse(
+	key: string,
+	provider: "codex" | "claude" = "codex",
+) {
 	if (!shortcutReady) {
 		shortcutReady = globalShortcut.register(COMPUTER_STOP_SHORTCUT, () => {
 			void computerUseService.stop();
@@ -22,5 +25,5 @@ export function enableComputerUse(key: string) {
 				"The emergency stop shortcut is already in use. Free Ctrl+Alt+Shift+Esc before enabling computer control.",
 			);
 	}
-	return computerUseService.enable(`codex:${key}`);
+	return computerUseService.enable(`${provider}:${key}`);
 }

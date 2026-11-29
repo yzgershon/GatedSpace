@@ -9,7 +9,7 @@
  * apps/desktop/plans/20260724-claude-code-session-ui.md.
  *
  * Responsibilities: spawn + account binding (CLAUDE_CONFIG_DIR), stdout→typed
- * events via NdjsonLineBuffer + parseStreamLine, stderr kept separate for
+ * events via NdjsonLineBuffer + parseLiveStreamLine, stderr kept separate for
  * diagnostics, user-message input over stdin, interrupt, and teardown. IPC to
  * the renderer is wired in a later increment; this module is transport only.
  */
@@ -21,9 +21,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	type ClaudeStreamEvent,
-	parseStreamLine,
+	parseLiveStreamLine,
 	type UserImagePayload,
 } from "shared/claude-session/events";
+import {
+	fastAcknowledgement,
+	isFastCommandReply,
+} from "shared/claude-session/fast-mode";
 import { sanitizePresetArgs } from "shared/claude-session/preset-args";
 import { agentBrowserMcp } from "../browser/agent-browser-mcp";
 import {
@@ -31,6 +35,11 @@ import {
 	browserInstructions,
 } from "../browser/agent-browser-service";
 import { getClaudeProfile } from "../claude-profile";
+import { computerUseService } from "../computer-use/service";
+import {
+	computerToolsFor,
+	computerUseInstructions,
+} from "../computer-use/tools";
 import { ensureSecureDir, writeSecureFile } from "../secure-file";
 import { sessionNamingInstructions } from "../session-names";
 import { withFastSettings } from "./fast-settings";
@@ -40,6 +49,7 @@ import { PermissionRequests } from "./permission-requests";
 import { resolveNativeClaude } from "./resolve-native";
 
 export interface ClaudeSessionOptions {
+	skipAutoTitle?: boolean;
 	workspaceId?: string;
 	sessionKey?: string;
 	fast?: boolean;
@@ -107,6 +117,12 @@ export class ClaudeSessionTransport extends EventEmitter {
 	private queued: string[] = [];
 	private browserDispose?: () => void;
 	private browserConfig?: string;
+	private flagRequests = new Set<string>();
+	private pendingSpeed?: {
+		requested: boolean;
+		previous: boolean;
+		timer: ReturnType<typeof setTimeout>;
+	};
 	private readonly modelCatalog = new ClaudeModelCatalog((value) => {
 		// A menu can open while browser setup is still awaiting the spawn. Keep
 		// initialization ahead of any user messages queued during that interval.
@@ -153,7 +169,7 @@ export class ClaudeSessionTransport extends EventEmitter {
 				}),
 			);
 		}
-		// Explicit per-process setting enables /fast in headless mode without changing user defaults.
+		// Restore this session's speed without overriding the account's saved preferences.
 		return withFastSettings(args, this.options.cwd, this.options.fast ?? false);
 	}
 
@@ -189,7 +205,7 @@ export class ClaudeSessionTransport extends EventEmitter {
 				this.options.cwd,
 			);
 			this.browserDispose = releaseBrowser;
-			const bridge = await agentBrowserMcp.connect(key);
+			const bridge = await agentBrowserMcp.connect(key, computerToolsFor(key));
 			if (this.disposed) {
 				bridge.dispose();
 				releaseBrowser();
@@ -218,7 +234,13 @@ export class ClaudeSessionTransport extends EventEmitter {
 				"--mcp-config",
 				this.browserConfig,
 				"--append-system-prompt",
-				`${browserInstructions(key)}\n\n${sessionNamingInstructions(key)}`,
+				[
+					browserInstructions(key),
+					this.options.skipAutoTitle ? "" : sessionNamingInstructions(key),
+					computerUseInstructions(this.options.sessionKey, "claude"),
+				]
+					.filter(Boolean)
+					.join("\n\n"),
 			);
 		}
 
@@ -266,6 +288,14 @@ export class ClaudeSessionTransport extends EventEmitter {
 		});
 	}
 	private cleanupBrowser() {
+		clearTimeout(this.pendingSpeed?.timer);
+		this.pendingSpeed = undefined;
+		this.flagRequests.clear();
+		if (this.options.sessionKey && this.browserDispose) {
+			const owner = `claude:${this.options.sessionKey}`;
+			computerUseService.dismissRequest(owner);
+			computerUseService.release(owner);
+		}
 		this.browserDispose?.();
 		this.browserDispose = undefined;
 		if (this.browserConfig) {
@@ -278,10 +308,34 @@ export class ClaudeSessionTransport extends EventEmitter {
 
 	private handleStdoutLine(line: string): void {
 		if (!line.trim()) return;
-		const event = parseStreamLine(line);
+		const event = parseLiveStreamLine(line);
+		const ack = event as unknown as {
+			type?: string;
+			response?: { request_id?: string };
+		} | null;
+		if (
+			ack?.type === "control_response" &&
+			ack.response?.request_id &&
+			this.flagRequests.delete(ack.response.request_id)
+		)
+			return;
+		if (
+			this.pendingSpeed &&
+			event?.type === "result" &&
+			isFastCommandReply(event)
+		) {
+			const confirmed = fastAcknowledgement(event.result);
+			this.finishSpeedChange(confirmed);
+		}
 		if (this.modelCatalog.handle(event)) return;
 		if (this.permissions.handle(event)) return;
-		if (event?.type === "result") this.permissions.clear();
+		// Local settings acknowledgements can arrive while another turn is waiting on a question.
+		if (
+			event?.type === "result" &&
+			!event.parent_tool_use_id &&
+			(event.num_turns !== 0 || event.is_error)
+		)
+			this.permissions.clear();
 		if (event) this.emit("event", event);
 		else this.emit("parseError", line);
 	}
@@ -320,6 +374,19 @@ export class ClaudeSessionTransport extends EventEmitter {
 		// only added when there is text — an empty one would be a wasted block.
 		if (text) content.push({ type: "text", text });
 		if (content.length === 0) return;
+		const speed = !images.length && /^\/fast\s+(on|off)$/i.exec(text.trim());
+		if (speed) {
+			if (this.pendingSpeed) throw new Error("Claude is still changing speed.");
+			const requested = speed[1].toLowerCase() === "on";
+			this.pendingSpeed = {
+				requested,
+				previous: this.options.fast === true,
+				timer: setTimeout(() => this.finishSpeedChange(undefined), 8_000),
+			};
+			// Claude -p only accepts /fast on after an explicit session flag. These two
+			// writes share stdin order. The slash command still checks eligibility and policy.
+			this.writeFastFlag(requested);
+		}
 		this.writeStdin({
 			type: "user",
 			message: { role: "user", content },
@@ -354,6 +421,29 @@ export class ClaudeSessionTransport extends EventEmitter {
 
 	getModels() {
 		return this.modelCatalog.read();
+	}
+
+	get reportsSignedOut() {
+		return this.modelCatalog.reportsSignedOut;
+	}
+
+	private writeFastFlag(fastMode: boolean) {
+		const id = randomUUID();
+		this.flagRequests.add(id);
+		this.writeStdin({
+			type: "control_request",
+			request_id: id,
+			request: { subtype: "apply_flag_settings", settings: { fastMode } },
+		});
+	}
+
+	private finishSpeedChange(confirmed: boolean | undefined) {
+		const pending = this.pendingSpeed;
+		if (!pending) return;
+		clearTimeout(pending.timer);
+		this.pendingSpeed = undefined;
+		if (confirmed === pending.requested) this.options.fast = confirmed;
+		else this.writeFastFlag(pending.previous);
 	}
 
 	private writeStdin(payload: unknown): void {

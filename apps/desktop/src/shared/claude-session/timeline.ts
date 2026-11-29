@@ -26,6 +26,7 @@ import type {
 	UserAttachment,
 } from "./events";
 import { isSyntheticUserTurn } from "./synthetic-user-turn";
+import { claudeUsageLimit } from "./usage-limit";
 
 export type { UserAttachment } from "./events";
 
@@ -42,6 +43,7 @@ export interface UserTextItem {
 }
 export interface AssistantTextItem {
 	kind: "text";
+	usageLimit?: true;
 	id: string;
 	text: string;
 	parentToolUseId: string | null;
@@ -64,6 +66,7 @@ export interface ThinkingItem {
 }
 export interface ToolItem {
 	kind: "tool";
+	at?: number;
 	id: string;
 	toolUseId: string;
 	name: string;
@@ -93,6 +96,8 @@ export interface NoticeItem {
 }
 export interface ResultItem {
 	kind: "result";
+	at?: number;
+	usageLimit?: true;
 	id: string;
 	result: string;
 	isError: boolean;
@@ -206,6 +211,8 @@ export interface DraftBlock {
 }
 
 export interface SessionTimeline {
+	/** Wall-clock start of the current turn, including any steering messages. */
+	workingSince?: number;
 	usageRecovery?: import("../usage-recovery").UsageRecoveryState | null;
 	permissions?: ClaudePermissionRequest[];
 	header?: SessionHeader;
@@ -291,6 +298,9 @@ export function withUserMessage(
 	return {
 		...state,
 		status: "streaming",
+		...(state.status === "streaming" && state.workingSince !== undefined
+			? {}
+			: { workingSince: at }),
 		// A new prompt is a new turn, so the token counter starts again. Without
 		// this it would read as a running total for the conversation, which is
 		// both a different number and one that never stops growing.
@@ -394,6 +404,7 @@ function finalizeBlock(
 			input: block.input,
 			status: "running",
 			parentToolUseId,
+			...(at === undefined ? {} : { at }),
 		};
 	}
 	return null;
@@ -597,7 +608,9 @@ export function applyEvent(
 			return {
 				...state,
 				usageRecovery: event.recovery,
-				...(event.recovery ? { status: "error" as const, drafts: [] } : {}),
+				...(event.recovery
+					? { status: "error" as const, drafts: [], workingSince: undefined }
+					: {}),
 			};
 		case "local_permissions":
 			return { ...state, permissions: event.requests };
@@ -618,7 +631,12 @@ export function applyEvent(
 				// A fatal notice is the end of the story: settle the status and drop
 				// any half-streamed drafts, or the UI spins on a turn that died.
 				...(event.fatal
-					? { status: "error" as const, drafts: [], permissions: [] }
+					? {
+							status: "error" as const,
+							workingSince: undefined,
+							drafts: [],
+							permissions: [],
+						}
 					: {}),
 				items: [
 					...state.items,
@@ -636,13 +654,12 @@ export function applyEvent(
 			// An init means a live process said hello, which clears a previous
 			// failure: restarting a dead session must not leave it looking dead.
 			// A turn already in flight keeps its status.
-			const settledBefore = state.status === "idle" || state.status === "error";
 			return {
 				...state,
 				status: state.usageRecovery
 					? "error"
-					: settledBefore
-						? "streaming"
+					: state.status === "error"
+						? "idle"
 						: state.status,
 				// A new process starts its cost count at zero, so the running total
 				// must stop measuring deltas against the old one. `costUsd` itself is
@@ -668,6 +685,7 @@ export function applyEvent(
 			// what happens without --include-partial-messages.
 			const parentToolUseId = event.parent_tool_use_id;
 			const at = parseEventTime(event.timestamp);
+			const quota = claudeUsageLimit(event);
 			let items = state.items;
 			let drafts = state.drafts;
 			let changed = false;
@@ -680,6 +698,7 @@ export function applyEvent(
 					at,
 				);
 				if (!final) continue;
+				if (quota && final.kind === "text") final.usageLimit = true;
 				const draftIndex = drafts.findIndex((d) =>
 					block.type === "tool_use" ? d.id === block.id : d.type === block.type,
 				);
@@ -756,7 +775,13 @@ export function applyEvent(
 			// event, so this branch is what makes history load.
 			if (typeof content === "string") {
 				return content.trim()
-					? withUserMessage(state, event.uuid, content)
+					? withUserMessage(
+							state,
+							event.uuid,
+							content,
+							undefined,
+							parseEventTime(event.timestamp),
+						)
 					: state;
 			}
 			if (!Array.isArray(content)) return state;
@@ -775,7 +800,13 @@ export function applyEvent(
 				.map(transcriptAttachment);
 			const base =
 				prompt || attachments.length
-					? withUserMessage(state, event.uuid, prompt, attachments)
+					? withUserMessage(
+							state,
+							event.uuid,
+							prompt,
+							attachments,
+							parseEventTime(event.timestamp),
+						)
 					: state;
 			let items = base.items;
 			// Explicit predicate: the block union now admits shapes other than
@@ -817,9 +848,20 @@ export function applyEvent(
 		}
 
 		case "result": {
+			const at = parseEventTime(event.timestamp);
 			// Only the window size comes from here — see readContextWindow for why
 			// its token counts can't be used as a context measure.
 			const contextWindow = readContextWindow(event.modelUsage);
+			const previous = state.items.at(-1);
+			const followsQuota = previous?.kind === "text" && previous.usageLimit;
+			const bareFailure =
+				event.is_error &&
+				!event.result &&
+				!(Array.isArray(event.errors) && event.errors.length);
+			const quotaResult =
+				claudeUsageLimit(event) ||
+				((followsQuota || state.usageRecovery) &&
+					(!event.is_error || bareFailure));
 			const usage: SessionUsage | undefined = state.usage
 				? { ...state.usage, ...(contextWindow ? { contextWindow } : {}) }
 				: contextWindow
@@ -828,6 +870,7 @@ export function applyEvent(
 			return {
 				...state,
 				status: event.is_error || state.usageRecovery ? "error" : "done",
+				workingSince: undefined,
 				...(usage ? { usage } : {}),
 				...accrueCost(state, event.total_cost_usd),
 				items: [
@@ -835,6 +878,8 @@ export function applyEvent(
 					{
 						kind: "result",
 						id: event.uuid,
+						...(at === undefined ? {} : { at }),
+						...(quotaResult ? { usageLimit: true as const } : {}),
 						result: event.result,
 						isError: event.is_error,
 						costUsd: event.total_cost_usd,
@@ -862,7 +907,7 @@ export function buildTimeline(events: ClaudeStreamEvent[]): SessionTimeline {
  */
 export function settled(state: SessionTimeline): SessionTimeline {
 	if (state.status === "idle" && state.drafts.length === 0) return state;
-	return { ...state, status: "idle", drafts: [] };
+	return { ...state, status: "idle", workingSince: undefined, drafts: [] };
 }
 
 /**

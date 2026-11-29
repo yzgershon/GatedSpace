@@ -18,6 +18,7 @@
  * the right frame instead of restarting the word.
  */
 import { cn } from "@superset/ui/utils";
+import { useReducedMotion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import {
 	CHAR_RISE_PX,
@@ -54,6 +55,7 @@ export function WorkingIndicator({
 	// A per-instance offset so two panes working at once don't chant in unison.
 	const offsetRef = useRef(Math.floor(Math.random() * WORKING_PHRASES.length));
 	const [now, setNow] = useState(() => Date.now());
+	const reduced = useReducedMotion();
 
 	// requestAnimationFrame, not setInterval(FRAME_MS).
 	//
@@ -64,6 +66,10 @@ export function WorkingIndicator({
 	// of the same elapsed-time maths. rAF also stops on its own when the window
 	// is hidden, which an interval would not.
 	useEffect(() => {
+		if (reduced) {
+			const timer = setInterval(() => setNow(Date.now()), 1000);
+			return () => clearInterval(timer);
+		}
 		let frame = 0;
 		const tick = () => {
 			setNow(Date.now());
@@ -71,20 +77,21 @@ export function WorkingIndicator({
 		};
 		frame = requestAnimationFrame(tick);
 		return () => cancelAnimationFrame(frame);
-	}, []);
+	}, [reduced]);
 
 	// Clamped: a startedAt slightly in the future (clock skew between the stamp
 	// and this render) would otherwise show a negative counter.
 	const elapsed = Math.max(0, now - start);
 	const offset = offsetRef.current;
-	const full = phraseAt(elapsed, offset);
-	const chars = revealedChars(elapsed, offset);
+	const full = reduced ? "Working" : phraseAt(elapsed, offset);
+	const chars = reduced ? [] : revealedChars(elapsed, offset);
 
 	return (
 		// <output> is the semantic element for a live result, and carries
 		// role="status" implicitly — which is also what makes the label valid,
 		// since a bare span can't take one.
 		<output
+			aria-live="off"
 			className={cn("flex items-baseline gap-2 text-[13.5px]", className)}
 			// The full phrase, so a screen reader gets a word rather than a word
 			// being typed one letter at a time.
@@ -100,9 +107,11 @@ export function WorkingIndicator({
 				aria-hidden
 				className="inline-block w-3 text-center font-mono text-primary"
 			>
-				{spinnerFrame(elapsed)}
+				{reduced ? "✳" : spinnerFrame(elapsed)}
 			</span>
-			{phrase ? (
+			{phrase && reduced ? (
+				<span>{full}</span>
+			) : phrase ? (
 				/*
 				 * Every character is rendered from the first frame and only its
 				 * opacity changes, so the line's width never moves. Revealing a

@@ -1,6 +1,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { autopilotRun } from "../../../shared/autopilot";
 import {
 	type EnsembleGroup,
 	ensembleAgreementId,
@@ -17,6 +18,7 @@ const savedGroups = z
 			id: string,
 			title: string,
 			goal: string,
+			autopilot: autopilotRun.optional(),
 			criteria: string,
 			context: z.array(ensembleContext).max(4).optional(),
 			agreements: z.array(ensembleAgreementId).max(4).optional(),
@@ -38,6 +40,7 @@ const savedGroups = z
 						"queued",
 						"sending",
 						"delivered",
+						"waiting-reset",
 						"answered",
 						"uncertain",
 						"cancelled",
@@ -76,6 +79,8 @@ const savedGroups = z
 						z.object({
 							author: string,
 							text: string,
+							verdict: z.enum(["pass", "changes-requested"]).optional(),
+							verification: string.optional(),
 							version: number,
 							at: number,
 							messageId: string,
@@ -129,6 +134,13 @@ export class EnsembleFileStorage implements EnsembleStorage {
 			const file = z
 				.object({ version: z.literal(1), groups: savedGroups })
 				.parse(JSON.parse(readFileSync(this.path, "utf8")));
+			for (const group of file.groups) {
+				// The goal may have been edited since the launcher generated this title.
+				if (group.autopilot && group.title.startsWith("Autopilot · "))
+					group.title = group.title
+						.replace(/^Autopilot · /, "Overnight Mode · ")
+						.slice(0, 100);
+			}
 			return file.groups;
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];

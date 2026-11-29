@@ -6,6 +6,7 @@ import {
 	Crown,
 	FileText,
 	Folder,
+	MoonStar,
 	Paperclip,
 	Plus,
 	Rocket,
@@ -70,7 +71,11 @@ export function CreateEnsemble({
 	evidenceLabel,
 	onCreated,
 	onClose,
+	onAutopilot,
+	hidden = false,
 }: {
+	hidden?: boolean;
+	onAutopilot?: () => void;
 	sessions: EnsembleSession[];
 	onCreated: (id: string) => void;
 	onClose: () => void;
@@ -199,12 +204,17 @@ export function CreateEnsemble({
 		}
 	}
 	return (
-		<section className="en-setup" aria-label="Create a flock">
+		<section className="en-setup" aria-label="Create a flock" hidden={hidden}>
 			<header className="en-setup-header">
 				<div>
 					<Users size={17} />
 					<strong>New flock</strong>
 				</div>
+				{onAutopilot && (
+					<button type="button" disabled={busy} onClick={onAutopilot}>
+						<MoonStar size={15} /> Overnight Mode
+					</button>
+				)}
 				<button
 					type="button"
 					className="en-icon-button"

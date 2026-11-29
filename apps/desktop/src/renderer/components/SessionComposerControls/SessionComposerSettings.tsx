@@ -38,6 +38,7 @@ export function SessionComposerSettings({
 	effortUnavailableReason,
 	onEffortChange,
 	fast,
+	fastError,
 	onFastChange,
 	disabled = false,
 	section = "all",
@@ -55,6 +56,7 @@ export function SessionComposerSettings({
 	effortUnavailableReason?: string;
 	onEffortChange: (value: string) => void;
 	fast: boolean;
+	fastError?: string;
 	onFastChange?: (value: boolean) => void;
 	disabled?: boolean;
 	/** The split icon layout reuses the same model, mode and effort controls. */
@@ -194,9 +196,22 @@ export function SessionComposerSettings({
 								model={name}
 								compact
 								fast={fast}
+								fastUsage={
+									provider === "Claude"
+										? "Fast uses paid credits on Max"
+										: undefined
+								}
 								onFastChange={onFastChange}
 								disabled={disabled}
 							/>
+						)}
+						{fastError && (
+							<p
+								role="alert"
+								className="mt-2 select-text cursor-text text-xs text-destructive"
+							>
+								{fastError}
+							</p>
 						)}
 					</div>
 				)}

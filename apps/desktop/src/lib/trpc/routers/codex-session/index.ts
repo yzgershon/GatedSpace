@@ -1,15 +1,20 @@
 import { observable } from "@trpc/server/observable";
+import { claudeSessionManager } from "main/lib/claude-session/session-manager";
 import { codexSessionManager as manager } from "main/lib/codex-session/session-manager";
 import { enableComputerUse } from "main/lib/computer-use/lifecycle";
 import { observeComputerPointer } from "main/lib/computer-use/pointer";
 import { computerUseService } from "main/lib/computer-use/service";
 import type { CodexSessionState } from "shared/codex-session/types";
 import type { ComputerPointer, ComputerUseState } from "shared/computer-use";
+import { COMPUTER_ENABLED_MESSAGE } from "shared/computer-use";
 import { chatImageUrlSchema, MAX_CHAT_IMAGES } from "shared/image-attachments";
 import { z } from "zod";
 import { publicProcedure, router } from "../..";
 
 const keyInput = z.object({ key: z.string().min(1).max(200) });
+const computerPane = keyInput.extend({
+	provider: z.enum(["codex", "claude"]).default("codex"),
+});
 const recoveryInput = keyInput.extend({
 	preferences: z
 		.object({
@@ -43,23 +48,37 @@ export const createCodexSessionRouter = () =>
 			),
 		),
 		computerDismissRequest: publicProcedure
-			.input(keyInput)
+			.input(computerPane)
 			.mutation(({ input }) =>
-				computerUseService.dismissRequest(`codex:${input.key}`),
+				computerUseService.dismissRequest(`${input.provider}:${input.key}`),
 			),
 		computerEnable: publicProcedure
-			.input(keyInput)
+			.input(computerPane)
 			.mutation(async ({ input }) => {
-				if (!manager.get(input.key))
-					throw new Error("Open a Codex session first.");
-				const requested =
-					computerUseService.get().request?.owner === `codex:${input.key}`;
-				const state = await enableComputerUse(input.key);
-				if (requested && state.phase === "ready") {
+				const claude = input.provider === "claude";
+				if (
+					claude
+						? !claudeSessionManager.isRunning(input.key)
+						: !manager.get(input.key)
+				)
+					throw new Error("Open the session before enabling computer control.");
+				const owner = `${input.provider}:${input.key}`;
+				const requested = computerUseService.get().request?.owner === owner;
+				const state = await enableComputerUse(input.key, input.provider);
+				if (requested && state.phase === "ready" && state.owner === owner) {
 					try {
-						await manager.notifyComputerEnabled(input.key);
+						if (claude)
+							claudeSessionManager.send(
+								input.key,
+								COMPUTER_ENABLED_MESSAGE,
+								false,
+								[],
+								false,
+								false,
+							);
+						else await manager.notifyComputerEnabled(input.key);
 					} catch {
-						await computerUseService.stop();
+						computerUseService.release(owner);
 						throw new Error(
 							"Could not notify this session. Control is off; reconnect the session and try again.",
 						);

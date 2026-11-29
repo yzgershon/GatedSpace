@@ -99,6 +99,44 @@ describe("applyEvent incremental behaviour", () => {
 		expect(s.status).toBe("streaming");
 	});
 
+	it("keeps the live clock through a steer and uses saved timestamps on replay", () => {
+		const started = withUserMessage(
+			emptyTimeline(),
+			"first",
+			"Check",
+			undefined,
+			1_000,
+		);
+		const steered = withUserMessage(
+			started,
+			"steer",
+			"Also check tests",
+			undefined,
+			6_000,
+		);
+		expect(steered.workingSince).toBe(1_000);
+		const completed = applyEvent(steered, {
+			type: "result",
+			result: "OK",
+			is_error: false,
+		} as ClaudeStreamEvent);
+		expect(completed.workingSince).toBeUndefined();
+		const at = "2026-11-28T20:36:05.076Z";
+		const restored = applyEvent(completed, {
+			type: "user",
+			uuid: "disk",
+			session_id: "saved-session",
+			parent_tool_use_id: null,
+			timestamp: at,
+			message: { role: "user", content: [{ type: "text", text: "Next turn" }] },
+		});
+		expect(restored.items.at(-1)).toMatchObject({
+			kind: "user",
+			at: Date.parse(at),
+		});
+		expect(restored.workingSince).toBe(Date.parse(at));
+	});
+
 	it("folds main's local_user_message echo into a user item", () => {
 		// The CLI never echoes prompts back, so main records its own event when it
 		// writes to stdin. That's what puts the user's half of the conversation in
@@ -306,7 +344,17 @@ describe("applyEvent incremental behaviour", () => {
 		);
 		expect(init).toBeDefined();
 		const revived = applyEvent(dead, init as ClaudeStreamEvent);
-		expect(revived.status).toBe("streaming");
+		expect(revived.status).toBe("idle");
+		// Local /fast and /effort emit init even without a model turn.
+		expect(applyEvent(emptyTimeline(), init as ClaudeStreamEvent).status).toBe(
+			"idle",
+		);
+		expect(
+			applyEvent(
+				withUserMessage(emptyTimeline(), "p", "Hello"),
+				init as ClaudeStreamEvent,
+			).status,
+		).toBe("streaming");
 		// The failure stays in the transcript — it happened.
 		expect(revived.items.some((i) => i.kind === "notice")).toBe(true);
 	});

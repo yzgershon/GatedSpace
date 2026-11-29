@@ -232,6 +232,7 @@ export interface RateLimitEvent {
 /** Terminal event of a turn — the end-of-turn rundown (cost, usage, timings). */
 export interface ResultEvent {
 	type: "result";
+	timestamp?: string;
 	subtype: string;
 	is_error: boolean;
 	result: string;
@@ -403,4 +404,22 @@ export function parseStreamLine(line: string): ClaudeStreamEvent | null {
 	} catch {
 		return null;
 	}
+}
+
+/** Only live stdout has a meaningful receipt time. Stored transcripts keep their original clocks. */
+export function parseLiveStreamLine(
+	line: string,
+	receivedAt = Date.now(),
+): ClaudeStreamEvent | null {
+	const event = parseStreamLine(line);
+	if (
+		event &&
+		(event.type === "assistant" ||
+			event.type === "user" ||
+			event.type === "result") &&
+		(!event.timestamp || !Number.isFinite(Date.parse(event.timestamp)))
+	) {
+		event.timestamp = new Date(receivedAt).toISOString();
+	}
+	return event;
 }

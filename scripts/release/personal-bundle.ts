@@ -317,10 +317,20 @@ export function validatePersonalBundle(files: Bundle) {
 		!host.toString().includes("watchGit(worktreePath"),
 		"Worktree watcher returned",
 	);
-	const rule = /\.codex-native\s*\{([^}]+)\}/.exec(styles);
-	assert.ok(rule, "Missing Codex CSS");
-	assert.match(rule[1], /width:\s*100%/);
-	assert.match(rule[1], /flex:\s*1 1 (0%?|0px)/);
+	const paneRules = [
+		...styles
+			.replace(/\/\*[\s\S]*?\*\//g, "")
+			.matchAll(/(?:^|[{}])\s*((?:\.[\w-]+\s*,\s*)*\.[\w-]+)\s*\{([^{}]*)/g),
+	];
+	for (const pane of [".codex-native", ".claude-conversation"]) {
+		const fillsPane = paneRules.some(
+			([, selectors, declarations]) =>
+				selectors.split(/\s*,\s*/).includes(pane) &&
+				/(?:^|;)\s*width:\s*100%\s*(?:;|$)/.test(declarations) &&
+				/(?:^|;)\s*flex:\s*1\s+1\s+0(?:%|px)?\s*(?:;|$)/.test(declarations),
+		);
+		assert.ok(fillsPane, `Missing full-width flex layout for ${pane}`);
+	}
 	assert.match(
 		scripts,
 		/\/Windows\/i\.test\(navigator\.userAgent\)\s*\?\s*["']dom["']\s*:\s*["']webgl["']/,

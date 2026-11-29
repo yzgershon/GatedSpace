@@ -5,6 +5,7 @@ import {
 	CircleHelp,
 	FileCheck2,
 	MessageSquare,
+	MoonStar,
 	Network,
 	Pause,
 	Play,
@@ -17,11 +18,13 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { ArtifactReader } from "./components/ArtifactReader/ArtifactReader";
+import { AutopilotSetup, RunReport } from "./components/Autopilot";
 import { CreateEnsemble } from "./components/CreateEnsemble/CreateEnsemble";
 import { ExchangeJournal } from "./components/ExchangeJournal/ExchangeJournal";
 import { TeamMap } from "./components/TeamMap/TeamMap";
 import type { EnsembleActions, EnsembleProps } from "./types";
 import "./ensemble.css";
+import "./components/Autopilot/autopilot.css";
 
 export function EnsembleWorkspace({
 	snapshot,
@@ -32,9 +35,12 @@ export function EnsembleWorkspace({
 }: EnsembleProps) {
 	const [activeId, setActiveId] = useState<string | null>(null);
 	const [creating, setCreating] = useState(false);
+	const [autopilotSetup, setAutopilotSetup] = useState(false);
 	const [selectedMember, setSelectedMember] = useState<string | null>(null);
 	const [selectedMessage, setSelectedMessage] = useState<string | null>(null);
-	const [view, setView] = useState<"overview" | "work" | "history">("overview");
+	const [selectedView, setView] = useState<
+		"report" | "overview" | "work" | "history" | null
+	>(null);
 	const [settings, setSettings] = useState(false);
 	const [to, setTo] = useState("coordinator");
 	const [text, setText] = useState("");
@@ -42,6 +48,11 @@ export function EnsembleWorkspace({
 	const [pending, setPending] = useState(false);
 	const group =
 		snapshot.groups.find((g) => g.id === activeId) ?? snapshot.groups.at(-1);
+	const tabs: ("report" | "overview" | "work" | "history")[] = group?.autopilot
+		? ["report", "overview", "work", "history"]
+		: ["overview", "work", "history"];
+	const view =
+		selectedView && tabs.includes(selectedView) ? selectedView : tabs[0];
 	const run = async (fn: () => Promise<void>) => {
 		setPending(true);
 		setError("");
@@ -88,7 +99,7 @@ export function EnsembleWorkspace({
 	};
 	return (
 		<div className="ensemble-workspace">
-			{!creating && group && (
+			{!autopilotSetup && !creating && group && (
 				<header className="en-feature-toolbar">
 					<Network size={17} />
 					<strong>Flock</strong>
@@ -98,6 +109,7 @@ export function EnsembleWorkspace({
 						value={group.id}
 						onChange={(e) => {
 							setActiveId(e.target.value);
+							setView(null);
 							setSettings(false);
 							setSelectedMember(null);
 							setSelectedMessage(null);
@@ -114,6 +126,17 @@ export function EnsembleWorkspace({
 							Live preview
 						</span>
 					)}
+					{actions.startAutopilot && (
+						<button
+							type="button"
+							className="en-mode-entry"
+							aria-label="Overnight Mode"
+							title="Overnight Mode"
+							onClick={() => setAutopilotSetup(true)}
+						>
+							<MoonStar size={15} /> <span>Overnight Mode</span>
+						</button>
+					)}
 					<button
 						type="button"
 						className="en-icon-button"
@@ -127,8 +150,29 @@ export function EnsembleWorkspace({
 			)}
 			<div className="en-layout">
 				<main className="en-main">
-					{creating || !group ? (
+					{autopilotSetup && actions.startAutopilot && (
+						<AutopilotSetup
+							workspaces={workspaces}
+							start={actions.startAutopilot}
+							onBack={() => setAutopilotSetup(false)}
+							onStarted={(id) => {
+								setActiveId(id);
+								setCreating(false);
+								setAutopilotSetup(false);
+								setSettings(false);
+								setView("report");
+								setError("");
+							}}
+						/>
+					)}
+					{(creating || !group) && (
 						<CreateEnsemble
+							hidden={autopilotSetup}
+							onAutopilot={
+								actions.startAutopilot
+									? () => setAutopilotSetup(true)
+									: undefined
+							}
 							sessions={snapshot.sessions}
 							workspaces={workspaces}
 							evidenceLabel={evidenceLabel}
@@ -139,10 +183,12 @@ export function EnsembleWorkspace({
 							}}
 							onCreated={(id) => {
 								setActiveId(id);
+								setView("overview");
 								setCreating(false);
 							}}
 						/>
-					) : (
+					)}
+					{!autopilotSetup && !creating && group && (
 						<>
 							<div className="en-goal-heading">
 								<div>
@@ -262,7 +308,7 @@ export function EnsembleWorkspace({
 									</button>
 								</output>
 							)}
-							{group.result && (
+							{group.result && view !== "report" && (
 								<div className="en-result">
 									<FileCheck2 size={23} />
 									<div>
@@ -370,9 +416,16 @@ export function EnsembleWorkspace({
 											))}
 										<select
 											aria-label="Add an existing session"
+											title={
+												group.autopilot
+													? "Overnight Mode uses dedicated sessions in its review folder."
+													: undefined
+											}
 											value=""
 											disabled={
-												!["paused", "draft"].includes(group.status) || pending
+												!!group.autopilot ||
+												!["paused", "draft"].includes(group.status) ||
+												pending
 											}
 											onChange={(e) => {
 												const s = snapshot.sessions.find(
@@ -413,7 +466,7 @@ export function EnsembleWorkspace({
 								role="tablist"
 								aria-label="Group views"
 							>
-								{(["overview", "work", "history"] as const).map((tab) => (
+								{tabs.map((tab) => (
 									<button
 										type="button"
 										role="tab"
@@ -422,17 +475,16 @@ export function EnsembleWorkspace({
 										aria-controls={`flock-${group.id}-${tab}-panel`}
 										tabIndex={view === tab ? 0 : -1}
 										onKeyDown={(event) => {
-											const tabs = ["overview", "work", "history"] as const;
 											const index = tabs.indexOf(tab);
 											const next =
 												event.key === "ArrowRight"
-													? (index + 1) % 3
+													? (index + 1) % tabs.length
 													: event.key === "ArrowLeft"
-														? (index + 2) % 3
+														? (index + tabs.length - 1) % tabs.length
 														: event.key === "Home"
 															? 0
 															: event.key === "End"
-																? 2
+																? tabs.length - 1
 																: null;
 											if (next === null) return;
 											event.preventDefault();
@@ -444,18 +496,22 @@ export function EnsembleWorkspace({
 										key={tab}
 										onClick={() => setView(tab)}
 									>
-										{tab === "overview" ? (
+										{tab === "report" ? (
+											<MoonStar size={16} />
+										) : tab === "overview" ? (
 											<Network size={16} />
 										) : tab === "work" ? (
 											<FileCheck2 size={16} />
 										) : (
 											<MessageSquare size={16} />
 										)}
-										{tab === "overview"
-											? "Overview"
-											: tab === "work"
-												? "Shared work"
-												: "History"}
+										{tab === "report"
+											? "Report"
+											: tab === "overview"
+												? "Overview"
+												: tab === "work"
+													? "Shared work"
+													: "History"}
 									</button>
 								))}
 								<span className="en-budget">
@@ -466,6 +522,24 @@ export function EnsembleWorkspace({
 									/ {group.maxMessages} deliveries
 								</span>
 							</div>
+							{view === "report" && group.autopilot && (
+								<div
+									className="ap-report-panel"
+									role="tabpanel"
+									id={`flock-${group.id}-report-panel`}
+									aria-labelledby={`flock-${group.id}-report-tab`}
+								>
+									<RunReport
+										key={group.id}
+										group={group}
+										run={group.autopilot}
+										needsInput={needsInput?.title}
+										onReadResult={() => setView("work")}
+										reviewFiles={actions.reviewFiles}
+										openFolder={actions.openReviewFolder}
+									/>
+								</div>
+							)}
 							{view === "overview" && (
 								<div
 									className="en-overview-grid"

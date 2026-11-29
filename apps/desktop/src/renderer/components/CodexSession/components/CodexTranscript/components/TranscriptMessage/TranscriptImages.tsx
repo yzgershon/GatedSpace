@@ -45,7 +45,7 @@ export function TranscriptImages({
 	sessionKey,
 	limit,
 }: {
-	item: CodexItem;
+	item: Pick<CodexItem, "id" | "images" | "imagePaths">;
 	sessionKey?: string;
 	limit?: number;
 }) {

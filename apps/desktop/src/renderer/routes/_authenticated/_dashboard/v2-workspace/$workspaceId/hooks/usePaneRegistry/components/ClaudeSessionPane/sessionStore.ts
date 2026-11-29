@@ -27,6 +27,10 @@ import type {
 	UserImagePayload,
 } from "shared/claude-session/events";
 import {
+	fastAcknowledgement,
+	reportedClaudeSpeed,
+} from "shared/claude-session/fast-mode";
+import {
 	applyEvent,
 	emptyTimeline,
 	lastFinishedTurnId,
@@ -304,9 +308,10 @@ function attach(key: string, opts: SessionStartOptions): void {
 			onData: (event: ClaudeStreamEvent) => {
 				update(key, (snapshot) => {
 					const timeline = applyEvent(snapshot.timeline, event);
-					return timeline === snapshot.timeline
+					const fast = reportedClaudeSpeed(event) ?? snapshot.fast;
+					return timeline === snapshot.timeline && fast === snapshot.fast
 						? snapshot
-						: { ...snapshot, timeline };
+						: { ...snapshot, timeline, fast };
 				});
 				// The session is only ready for slash commands once it says hello.
 				if (event.type === "system" && event.subtype === "init") {
@@ -769,12 +774,7 @@ export async function setSessionFast(
 		key,
 		command: `/fast ${fast ? "on" : "off"}`,
 	});
-	if (
-		!reply ||
-		!new RegExp(`fast mode\\s+(?:is\\s+)?${fast ? "on" : "off"}`, "i").test(
-			reply,
-		)
-	) {
+	if (!reply || fastAcknowledgement(reply) !== fast) {
 		throw new Error(
 			reply ||
 				"Claude did not confirm the speed change. Try again when the session is ready.",

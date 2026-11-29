@@ -26,11 +26,17 @@ import type {
 	ClaudeStreamEvent,
 	UserImagePayload,
 } from "shared/claude-session/events";
+import {
+	fastAcknowledgement,
+	isFastCommandReply,
+	reportedClaudeSpeed,
+} from "shared/claude-session/fast-mode";
 import { claudeUsageLimit } from "shared/claude-session/usage-limit";
 import { chatImageSchema, MAX_CHAT_IMAGES } from "shared/image-attachments";
 import { USAGE_CONTINUE_MESSAGE } from "shared/usage-recovery";
 import { z } from "zod";
 import { SUPERSET_HOME_DIR } from "../app-environment";
+import { computerUseService } from "../computer-use/service";
 import { ClaudeTurnNotifications } from "../notifications/claude-turn-notifications";
 import { sessionEvents } from "../notifications/session-events";
 import { sessionNames } from "../session-names";
@@ -130,7 +136,7 @@ export class ClaudeSessionManager extends EventEmitter {
 			}
 			this.emit(`event:${key}`, event);
 		},
-		resume: async (key) => {
+		resume: async (key, message = USAGE_CONTINUE_MESSAGE) => {
 			if (this.busy.has(key) || this.captures.has(key))
 				throw new Error(
 					"Wait for the current turn or settings change to finish before continuing.",
@@ -194,6 +200,8 @@ export class ClaudeSessionManager extends EventEmitter {
 						reject(error);
 					}
 				});
+				if (this.sessionIds.get(key) !== sessionId)
+					throw new Error("The reconnected Claude conversation changed.");
 				if (!this.usageRecovery.isContinuing(key))
 					throw new Error("Continuation canceled.");
 				const effort = this.efforts.get(key);
@@ -201,7 +209,7 @@ export class ClaudeSessionManager extends EventEmitter {
 			}
 			if (!this.usageRecovery.isContinuing(key))
 				throw new Error("Continuation canceled.");
-			this.send(key, USAGE_CONTINUE_MESSAGE, false, [], true);
+			this.send(key, message, false, [], true);
 		},
 		reset: async (key) => {
 			const configDir = this.options.get(key)?.configDir;
@@ -351,7 +359,8 @@ export class ClaudeSessionManager extends EventEmitter {
 				key,
 				id: options.forkSession ? undefined : options.resumeSessionId,
 			},
-			!options.resumeSessionId || !!options.forkSession,
+			!options.skipAutoTitle &&
+				(!options.resumeSessionId || !!options.forkSession),
 		);
 		// A fork's real id is only known at init, so claim nothing until then.
 		if (claim) this.sessionIds.set(key, claim);
@@ -415,8 +424,20 @@ export class ClaudeSessionManager extends EventEmitter {
 			}
 			// An automatic preference acknowledgement is not an agent reply or a
 			// completed turn. Filter before costs, busy state, notifications/replay.
-			if (!this.captures.has(key) && this.quietEfforts.get(key)?.consume(event))
+			if (
+				!this.captures.get(key)?.command.startsWith("/effort") &&
+				this.quietEfforts.get(key)?.consume(event)
+			)
 				return;
+			const capture = this.captures.get(key);
+			const capturingSpeed =
+				capture && /^\/fast (on|off)$/.test(capture.command);
+			const reportedSpeed = reportedClaudeSpeed(event);
+			if (reportedSpeed !== undefined) options.fast = reportedSpeed;
+			if (capturingSpeed && isFastCommandReply(event)) {
+				if (event.type === "result") this.resolveCapture(key, event.result);
+				return;
+			}
 			if (event.type === "result") {
 				this.accrueCost(key, event.total_cost_usd);
 			}
@@ -431,7 +452,7 @@ export class ClaudeSessionManager extends EventEmitter {
 			// A captured command's reply is answered into a panel, so it must not
 			// reach the timeline OR the replay buffer — otherwise reopening the tab
 			// would repaint output the user never saw as chat.
-			if (this.captures.has(key) && isCapturedEventType(event)) {
+			if (capture && !capturingSpeed && isCapturedEventType(event)) {
 				if (event.type === "result") {
 					this.resolveCapture(
 						key,
@@ -441,6 +462,12 @@ export class ClaudeSessionManager extends EventEmitter {
 				return;
 			}
 			const quota = claudeUsageLimit(event);
+			if (
+				event.type === "result" &&
+				!event.parent_tool_use_id &&
+				(event.num_turns !== 0 || event.is_error)
+			)
+				void computerUseService.pause(`claude:${key}`);
 			if (quota) {
 				this.usageRecovery.block(key, quota.message, quota.resetAt);
 				void this.usageRecovery.refresh(key).catch(() => {});
@@ -576,6 +603,7 @@ export class ClaudeSessionManager extends EventEmitter {
 		silent = false,
 		images: UserImagePayload[] = [],
 		usageContinuation = false,
+		dismissQuestions = !silent,
 	): void {
 		const transport = this.sessions.get(key);
 		if (!transport)
@@ -589,8 +617,9 @@ export class ClaudeSessionManager extends EventEmitter {
 		if (silent && effort && !this.captures.has(key)) {
 			if (!this.quietEfforts.get(key)?.track(effort)) return;
 		}
+		const sentAt = Date.now();
 		try {
-			transport.sendUserMessage(text, usable, !silent);
+			transport.sendUserMessage(text, usable, dismissQuestions);
 		} catch (error) {
 			if (silent && effort) this.quietEfforts.get(key)?.failed(effort);
 			throw error;
@@ -605,7 +634,7 @@ export class ClaudeSessionManager extends EventEmitter {
 				type: "local_user_message",
 				id: `u-${key}-${this.seq++}`,
 				text,
-				at: Date.now(),
+				at: sentAt,
 				// Descriptors only — the base64 never enters the replay buffer, which
 				// lives for the whole session.
 				...(usable.length
@@ -634,10 +663,22 @@ export class ClaudeSessionManager extends EventEmitter {
 			const model = /^\/model\s+([\w.[\]-]+)$/.exec(pending.command)?.[1];
 			if (model && /set model to/i.test(text)) options.model = model;
 			const fast = /^\/fast (on|off)$/.exec(pending.command)?.[1];
-			if (fast && new RegExp(`fast mode\\s+(?:is\\s+)?${fast}`, "i").test(text))
+			if (fast && fastAcknowledgement(text) === (fast === "on"))
 				options.fast = fast === "on";
 		}
-		pending.settle(text);
+		if (
+			pending.command === "/fast on" &&
+			text &&
+			!fastAcknowledgement(text) &&
+			/disabled by your organization/i.test(text) &&
+			this.sessions.get(key)?.reportsSignedOut
+		) {
+			pending.settle(
+				"Sign in to Claude for this pane, then try Fast mode again.",
+			);
+		} else {
+			pending.settle(text);
+		}
 	}
 
 	/**
@@ -667,11 +708,19 @@ export class ClaudeSessionManager extends EventEmitter {
 			this.captures.set(key, { command, settle: resolve, timer });
 			// Silent: the user didn't type this into the conversation, and the panel
 			// is where the answer is going.
-			this.send(key, command, true);
+			try {
+				this.send(key, command, true);
+			} catch (error) {
+				this.captures.delete(key);
+				clearTimeout(timer);
+				throw error;
+			}
 		});
 	}
 
 	interrupt(key: string): void {
+		computerUseService.dismissRequest(`claude:${key}`);
+		computerUseService.release(`claude:${key}`);
 		this.usageRecovery.cancel(key);
 		this.turnNotifications.clear(key);
 		sessionEvents.status(key, "idle");

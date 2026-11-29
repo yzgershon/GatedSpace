@@ -146,6 +146,9 @@ Object.defineProperty(globalThis, "localStorage", {
 // =============================================================================
 
 mock.module("electron", () => ({
+	nativeImage: {
+		createFromBuffer: mock((buffer: Buffer) => ({ toJPEG: () => buffer })),
+	},
 	app: {
 		getPath: mock(() => testTmpDir),
 		getName: mock(() => "test-app"),

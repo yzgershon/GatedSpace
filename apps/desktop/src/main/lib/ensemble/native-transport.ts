@@ -1,10 +1,14 @@
+import { relative } from "node:path";
 import { defaultCodexPermission } from "../../../shared/codex-session/permissions";
+import { isCodexUsageLimit } from "../../../shared/codex-session/usage-limit";
 import type {
 	EnsembleMember,
 	EnsembleObservation,
 	EnsembleSession,
 } from "../../../shared/ensemble";
+import { USAGE_CONTINUE_MESSAGE } from "../../../shared/usage-recovery";
 import { claudeSessionManager as claude } from "../claude-session/session-manager";
+import { CodexRpcError } from "../codex-session/rpc-error";
 import { codexSessionManager as codex } from "../codex-session/session-manager";
 import { sessionEvents } from "../notifications/session-events";
 import { sessionNames } from "../session-names";
@@ -12,6 +16,18 @@ import type { EnsembleTransport } from "./engine";
 import { deliveryMarker } from "./protocol";
 
 export class NativeEnsembleTransport implements EnsembleTransport {
+	// turn/start can reject before recording a user item. A receipt is valid
+	// only in this process, for this exact thread, incident and history boundary.
+	private refused = new Map<
+		string,
+		{
+			messageId: string;
+			conversationId: string;
+			lastUserId: string | null;
+			incidentId: string;
+			text: string;
+		}
+	>();
 	async list(): Promise<EnsembleSession[]> {
 		return [
 			...codex.listSessions().map(
@@ -70,6 +86,7 @@ export class NativeEnsembleTransport implements EnsembleTransport {
 		const base: EnsembleObservation = {
 			status: live.status,
 			conversationId: live.conversationId,
+			cwd: live.cwd,
 		};
 		if (!messageId) return base;
 		if (member.provider === "codex") {
@@ -79,10 +96,42 @@ export class NativeEnsembleTransport implements EnsembleTransport {
 				(i) =>
 					i.kind === "user" && i.text.startsWith(deliveryMarker(messageId)),
 			);
-			if (index < 0) return { ...base, intervened: true };
+			if (index < 0) {
+				const held = this.refused.get(member.key);
+				if (
+					held &&
+					held.messageId === messageId &&
+					held.conversationId === s.threadId &&
+					held.incidentId === s.usageRecovery?.id &&
+					held.lastUserId ===
+						(s.items.findLast((i) => i.kind === "user")?.id ?? null)
+				) {
+					// The refused prompt never started a turn that could own an approval.
+					if (s.approvals.length) return { ...base, intervened: true };
+					return {
+						...base,
+						usageLimit: {
+							id: held.incidentId,
+							resetAt: s.usageRecovery.resetAt,
+						},
+					};
+				}
+				return { ...base, intervened: true };
+			}
+			// A late provider echo is evidence that the original reached the thread.
+			if (this.refused.get(member.key)?.messageId === messageId)
+				this.refused.delete(member.key);
 			const following = s.items.slice(index + 1);
 			if (following.some((i) => i.kind === "user"))
 				return { ...base, intervened: true };
+			if (s.usageRecovery && !s.approvals.length && base.status !== "working")
+				return {
+					...base,
+					usageLimit: {
+						id: s.usageRecovery.id,
+						resetAt: s.usageRecovery.resetAt,
+					},
+				};
 			const turn = s.items[index].turnId;
 			const finished = s.turns?.find((t) => t.id === turn);
 			if (
@@ -125,6 +174,14 @@ export class NativeEnsembleTransport implements EnsembleTransport {
 		const following = events.slice(index + 1);
 		if (following.some((e) => e.type === "local_user_message"))
 			return { ...base, intervened: true };
+		const recovery = claude.usageRecovery.get(member.key);
+		const permissions =
+			recovery && events.findLast((e) => e.type === "local_permissions");
+		if (recovery && !permissions?.requests.length && base.status !== "working")
+			return {
+				...base,
+				usageLimit: { id: recovery.id, resetAt: recovery.resetAt },
+			};
 		const result = following
 			.filter((e) => e.type === "result")
 			.findLast((e) => !e.parent_tool_use_id);
@@ -144,9 +201,84 @@ export class NativeEnsembleTransport implements EnsembleTransport {
 		}
 		return base;
 	}
-	async send(member: EnsembleMember, text: string, _messageId: string) {
+	async continueAfterReset(
+		member: EnsembleMember,
+		messageId: string,
+		incidentId: string,
+		canResume: () => boolean,
+	) {
+		const state = await this.inspect(member, messageId);
+		if (
+			state.intervened ||
+			!state.conversationId ||
+			state.conversationId !== member.conversationId ||
+			(state.cwd && relative(member.cwd, state.cwd)) ||
+			state.usageLimit?.id !== incidentId ||
+			!canResume()
+		)
+			throw new Error("The conversation changed before the usage reset.");
+		const manager = member.provider === "codex" ? codex : claude;
+		const held = this.refused.get(member.key);
+		const pending =
+			held?.messageId === messageId && held.incidentId === incidentId
+				? held
+				: undefined;
+		const lastUserId =
+			member.provider === "codex"
+				? (codex.get(member.key)?.items.findLast((i) => i.kind === "user")
+						?.id ?? null)
+				: null;
+		try {
+			await manager.usageRecovery.continue(member.key, {
+				incidentId,
+				canResume,
+				message:
+					pending?.text ??
+					`${deliveryMarker(messageId)}\n${USAGE_CONTINUE_MESSAGE} Finish the same Flock delivery using the ensemble response format.`,
+			});
+			if (pending) this.refused.delete(member.key);
+		} catch (error) {
+			const next = this.confirmedQuotaRefusal(member, lastUserId, error);
+			if (!next || next === incidentId) throw error;
+			if (pending) pending.incidentId = next;
+			return "waiting-reset" as const;
+		}
+	}
+	private confirmedQuotaRefusal(
+		member: EnsembleMember,
+		lastUserId: string | null,
+		error: unknown,
+	) {
+		if (
+			member.provider !== "codex" ||
+			!(error instanceof CodexRpcError) ||
+			!isCodexUsageLimit(error)
+		)
+			return;
+		const current = codex.get(member.key);
+		if (
+			current?.threadId &&
+			current.threadId === member.conversationId &&
+			current.usageRecovery &&
+			(current.items.findLast((i) => i.kind === "user")?.id ?? null) ===
+				lastUserId
+		)
+			return current.usageRecovery.id;
+	}
+	async refreshReset(member: EnsembleMember) {
+		const manager = member.provider === "codex" ? codex : claude;
+		await manager.usageRecovery.refresh(member.key);
+	}
+	async send(
+		member: EnsembleMember,
+		text: string,
+		messageId: string,
+		canSend?: () => boolean,
+	) {
 		const before = await this.inspect(member);
 		if (
+			(canSend &&
+				(!canSend() || (before.cwd && relative(member.cwd, before.cwd)))) ||
 			before.status !== "idle" ||
 			(member.conversationId && before.conversationId !== member.conversationId)
 		)
@@ -154,13 +286,35 @@ export class NativeEnsembleTransport implements EnsembleTransport {
 		if (member.provider === "codex") {
 			const state = codex.get(member.key);
 			if (!state) throw new Error("Codex disconnected.");
-			await codex.send({
-				key: member.key,
-				text,
-				model: state.model,
-				effort: state.effort,
-				permission: state.permission ?? defaultCodexPermission(),
-			});
+			this.refused.delete(member.key);
+			const lastUserId =
+				state.items.findLast((i) => i.kind === "user")?.id ?? null;
+			try {
+				await codex.send({
+					key: member.key,
+					text,
+					model: state.model,
+					effort: state.effort,
+					fast: state.fast,
+					plan: state.plan,
+					canSend,
+					permission:
+						state.permission ??
+						(canSend ? "default" : defaultCodexPermission()),
+				});
+			} catch (error) {
+				const incidentId =
+					canSend && this.confirmedQuotaRefusal(member, lastUserId, error);
+				if (!incidentId || !member.conversationId) throw error;
+				this.refused.set(member.key, {
+					messageId,
+					conversationId: member.conversationId,
+					lastUserId,
+					incidentId,
+					text,
+				});
+				return "waiting-reset" as const;
+			}
 		} else claude.send(member.key, text);
 	}
 	async interrupt(member: EnsembleMember) {

@@ -69,6 +69,50 @@ export type TimelineEntry =
 	| { kind: "item"; item: TimelineItem }
 	| { kind: "fold"; id: string; items: ToolItem[] };
 
+/** Materialize result-only replies, omitting the CLI's duplicate turn receipts. */
+export function conversationItems(items: TimelineItem[]): TimelineItem[] {
+	const visible: TimelineItem[] = [];
+	let reply: string[] = [];
+	for (const item of items) {
+		if (item.kind === "result") {
+			const result = item.result?.trim();
+			if (item.isError) visible.push(item);
+			else if (
+				result &&
+				result !== reply.at(-1) &&
+				result !== reply.join("\n\n")
+			)
+				visible.push({
+					kind: "text",
+					id: item.id,
+					text: item.result,
+					parentToolUseId: null,
+					...(item.at === undefined ? {} : { at: item.at }),
+				});
+			reply = [];
+		} else {
+			if (item.kind === "text") reply.push(item.text.trim());
+			else if (item.kind === "tool" || item.kind === "user") reply = [];
+			visible.push(item);
+		}
+	}
+	return visible;
+}
+
+/** The visible recovery card describes the latest quota failure. Keep older turns intact. */
+export function itemsWithRecoveryCard(
+	items: TimelineItem[],
+	showCard: boolean,
+): TimelineItem[] {
+	if (!showCard) return items;
+	const lastPrompt = items.findLastIndex((item) => item.kind === "user");
+	return items.filter(
+		(item, index) =>
+			index <= lastPrompt ||
+			!((item.kind === "text" || item.kind === "result") && item.usageLimit),
+	);
+}
+
 /**
  * Collapse consecutive bodyless tool calls into one entry.
  *

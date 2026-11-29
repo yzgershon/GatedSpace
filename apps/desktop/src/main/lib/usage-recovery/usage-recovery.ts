@@ -3,6 +3,7 @@ import type { UsageRecoveryState } from "../../../shared/usage-recovery";
 
 interface Entry {
 	state: UsageRecoveryState;
+	canResume?: () => boolean;
 	timer?: ReturnType<typeof setTimeout>;
 }
 
@@ -14,7 +15,7 @@ export class UsageRecovery {
 	constructor(
 		private callbacks: {
 			changed: (key: string, state: UsageRecoveryState | null) => void;
-			resume: (key: string) => Promise<void>;
+			resume: (key: string, message?: string) => Promise<void>;
 			reset: (key: string) => Promise<number | null>;
 		},
 		private now = Date.now,
@@ -26,7 +27,8 @@ export class UsageRecovery {
 	}
 
 	isContinuing(key: string) {
-		return this.attempts.has(key);
+		const entry = this.attempts.get(key);
+		return !!entry && (entry.canResume?.() ?? true);
 	}
 
 	block(key: string, message: string, resetAt: number | null = null) {
@@ -124,12 +126,23 @@ export class UsageRecovery {
 		entry.timer.unref?.();
 	}
 
-	async continue(key: string) {
+	async continue(
+		key: string,
+		owned?: { incidentId: string; message: string; canResume: () => boolean },
+	) {
 		if (this.attempts.has(key)) return;
 		const entry = this.entries.get(key);
 		if (!entry)
 			throw new Error("This session is no longer waiting for a usage reset.");
 		if (entry.state.continuing) return;
+		if (
+			owned &&
+			(owned.incidentId !== entry.state.id ||
+				entry.state.resetAt === null ||
+				this.now() < entry.state.resetAt + 1000 ||
+				!owned.canResume())
+		)
+			throw new Error("The run or usage reset changed before continuation.");
 		this.timers.clear(entry.timer);
 		// Consume the opt-in BEFORE calling the provider: no repeated sends on a
 		// rejected turn, dropped response, duplicate click, or another quota error.
@@ -140,9 +153,10 @@ export class UsageRecovery {
 			error: undefined,
 		};
 		this.attempts.set(key, entry);
+		entry.canResume = owned?.canResume;
 		this.emit(key, entry);
 		try {
-			await this.callbacks.resume(key);
+			await this.callbacks.resume(key, owned?.message);
 			if (this.entries.get(key) === entry) this.clear(key);
 		} catch (error) {
 			if (this.attempts.get(key) !== entry) throw error;
@@ -157,6 +171,7 @@ export class UsageRecovery {
 			this.emit(key, current);
 			throw error;
 		} finally {
+			entry.canResume = undefined;
 			if (this.attempts.get(key) === entry) this.attempts.delete(key);
 		}
 	}

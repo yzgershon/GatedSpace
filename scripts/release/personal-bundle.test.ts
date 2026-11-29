@@ -27,11 +27,31 @@ function fixture(): Map<string, Buffer> {
 		[
 			"dist/renderer/assets/style.css",
 			Buffer.from(
-				".codex-native { width: 100%; flex: 1 1 0; } .gs-tab-switcher { padding: 8px; }",
+				".codex-native, .claude-conversation { width: 100%; flex: 1 1 0; } .gs-tab-switcher { padding: 8px; }",
 			),
 		],
 	]);
 }
+
+test("both conversation roots must fill their pane", () => {
+	const bundle = fixture();
+	const file = "dist/renderer/assets/style.css";
+	const sizing = "{ width: 100%; flex: 1 1 0%; }";
+	for (const otherRule of [
+		".toolbar .claude-conversation " + sizing,
+		".claude-conversation { min-width: 100%; flex: 1 1 0; }",
+	]) {
+		bundle.set(file, Buffer.from(`.codex-native ${sizing} ${otherRule}`));
+		expect(() => validatePersonalBundle(bundle)).toThrow(
+			"Missing full-width flex layout for .claude-conversation",
+		);
+	}
+	bundle.set(
+		file,
+		Buffer.from(`.codex-native ${sizing} .claude-conversation ${sizing}`),
+	);
+	expect(() => validatePersonalBundle(bundle)).not.toThrow();
+});
 
 test("both processes must use the personal backend, even when all feature checks match", () => {
 	for (const name of ["dist/main/index.js", "dist/renderer/assets/index.js"]) {

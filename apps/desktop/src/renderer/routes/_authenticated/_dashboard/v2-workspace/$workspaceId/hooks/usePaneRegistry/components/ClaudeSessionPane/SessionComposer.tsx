@@ -13,6 +13,7 @@ import {
 	type ClaudeAccount,
 	useClaudeAccounts,
 } from "renderer/components/ClaudeAccountSwap";
+import { ComputerControl } from "renderer/components/CodexSession/components/ComputerControl/ComputerControl";
 import { AttachmentStrip } from "renderer/components/SessionComposerControls/AttachmentStrip";
 import { ComposerImage } from "renderer/components/SessionComposerControls/ComposerImage";
 import { FlowMicrophone } from "renderer/components/SessionComposerControls/FlowMicrophone/FlowMicrophone";
@@ -194,6 +195,7 @@ export function SessionComposer({
 		draftKey ? getSessionDraft(draftKey).text : "",
 	);
 	const [settingsBusy, setSettingsBusy] = useState(false);
+	const [fastError, setFastError] = useState<string>();
 	const [modelMenuOpen, setModelMenuOpen] = useState(false);
 	const modelCatalog = useClaudeModels(
 		draftKey,
@@ -632,6 +634,7 @@ export function SessionComposer({
 					>
 						<Plus size={23} />
 					</button>
+					{draftKey && <ComputerControl paneId={draftKey} provider="claude" />}
 					<SessionComposerSettings
 						provider="Claude"
 						model={model}
@@ -677,13 +680,14 @@ export function SessionComposer({
 						efforts={EFFORT_LEVELS}
 						onEffortChange={(value) => onEffortChange(value as EffortLevel)}
 						fast={fast}
+						fastError={fastError}
 						onFastChange={
 							onFastChange
 								? (value) => {
 										setSettingsBusy(true);
+										setFastError(undefined);
 										void onFastChange(value)
-											.then(() => setImageError(null))
-											.catch((error: Error) => setImageError(error.message))
+											.catch((error: Error) => setFastError(error.message))
 											.finally(() => setSettingsBusy(false));
 									}
 								: undefined

@@ -1,9 +1,12 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { ArrowDown } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePresetIcon } from "renderer/assets/app-icons/preset-icons";
 import { AgentSetup } from "renderer/components/AgentSetup/AgentSetup";
 import type { ClaudeAccount } from "renderer/components/ClaudeAccountSwap";
+import { SessionWelcome } from "renderer/components/SessionWelcome";
 import { ClaudeUsageRecovery } from "renderer/components/UsageRecoveryPanel/components/ClaudeUsageRecovery";
 import { SessionTranscriptSkeleton } from "renderer/routes/_authenticated/_dashboard/v2-workspace/components/SessionPaneSkeleton";
+import { useClaudeLayout } from "renderer/stores/claude-layout";
 import { claudeTaskChanges } from "shared/claude-session/changes";
 import type { UserImagePayload } from "shared/claude-session/events";
 import type { SessionTimeline } from "shared/claude-session/timeline";
@@ -18,6 +21,7 @@ import {
 import { SessionPermissionRequests } from "./SessionPermissionRequests";
 import { SessionTimelineView } from "./SessionTimelineView";
 import type { UsageLimits } from "./usage-limits";
+import { WorkingIndicator } from "./WorkingIndicator";
 
 interface SessionViewProps {
 	fast?: boolean;
@@ -65,11 +69,13 @@ function useStickToBottom(
 	const ref = useRef<HTMLElement>(null);
 	const stickRef = useRef(true);
 	const followedTop = useRef<number | null>(null);
+	const [showJump, setShowJump] = useState(false);
 
 	useLayoutEffect(() => {
 		void sessionKey;
 		stickRef.current = true;
 		followedTop.current = null;
+		setShowJump(false);
 	}, [sessionKey]);
 
 	// Pane focus also re-renders this view. Only new conversation content should
@@ -108,9 +114,17 @@ function useStickToBottom(
 		followedTop.current = null;
 		const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
 		stickRef.current = distance <= STICK_THRESHOLD;
+		setShowJump(!stickRef.current);
 	};
 
-	return { ref, onScroll, stickRef };
+	const jumpToLatest = () => {
+		stickRef.current = true;
+		setShowJump(false);
+		const el = ref.current;
+		if (el) el.scrollTop = el.scrollHeight;
+	};
+
+	return { ref, onScroll, stickRef, showJump, jumpToLatest };
 }
 
 export function SessionView({
@@ -133,6 +147,9 @@ export function SessionView({
 	restoring = false,
 }: SessionViewProps) {
 	const claudeIcon = usePresetIcon("claude");
+	const conversation = useClaudeLayout(
+		(state) => state.layout === "conversation",
+	);
 	const changes = useMemo(
 		() => claudeTaskChanges(timeline.items),
 		[timeline.items],
@@ -149,113 +166,164 @@ export function SessionView({
 		ref: scrollRef,
 		onScroll,
 		stickRef,
+		showJump,
+		jumpToLatest,
 	} = useStickToBottom(timeline, restoring, draftKey);
+	const [navigationHost, setNavigationHost] = useState<HTMLDivElement | null>(
+		null,
+	);
 
 	return (
 		// The dock reserves the real composer height, including long prompts.
-		<div className="relative flex h-full min-h-0 w-full flex-col bg-background">
+		<div
+			className={
+				conversation
+					? "claude-conversation"
+					: "relative flex h-full min-h-0 w-full flex-col bg-background"
+			}
+		>
 			{draftKey && <SessionAccountChip paneId={draftKey} compact />}
-			<section
-				ref={scrollRef}
-				onScroll={onScroll}
-				aria-label="Claude transcript"
-				className="min-h-0 flex-1 overflow-y-auto"
-				style={{ scrollBehavior: "auto", overflowAnchor: "none" }}
+			<div
+				ref={setNavigationHost}
+				className={
+					conversation ? "codex-scroll-area" : "relative flex min-h-0 flex-1"
+				}
 			>
-				<div className={isEmpty ? "h-full" : undefined}>
-					{isEmpty ? (
-						<div className="flex h-full min-h-48 flex-col items-center justify-center gap-2 px-6 py-6 text-center">
-							{claudeIcon && (
-								<img
-									src={claudeIcon}
-									alt="Claude"
-									className="size-10 opacity-90"
-								/>
-							)}
-							<p className="text-sm text-muted-foreground">
-								Start a Claude Code session
-							</p>
-							<p className="text-xs text-muted-foreground/60">
-								Ask to make changes, @mention files, or run /commands.
-							</p>
-							<div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
-								{[
-									"Explain this codebase",
-									"What changed on this branch?",
-									"Run /review on my current changes",
-								].map((prompt) => (
-									<button
-										key={prompt}
-										type="button"
-										onClick={() => onSend(prompt)}
-										className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-									>
-										{prompt}
-									</button>
-								))}
+				<section
+					ref={scrollRef}
+					onScroll={onScroll}
+					onClickCapture={(event) => {
+						if (
+							conversation &&
+							(event.target as Element).closest(".codex-action-trigger")
+						) {
+							stickRef.current = false;
+						}
+					}}
+					aria-label="Claude transcript"
+					className={
+						conversation
+							? "codex-transcript-scroll"
+							: "min-h-0 flex-1 overflow-y-auto"
+					}
+					style={{ scrollBehavior: "auto", overflowAnchor: "none" }}
+				>
+					<div className={isEmpty ? "h-full" : undefined}>
+						{isEmpty && conversation ? (
+							<SessionWelcome provider="claude" onSuggest={onSend} />
+						) : isEmpty ? (
+							<div className="flex h-full min-h-48 flex-col items-center justify-center gap-2 px-6 py-6 text-center">
+								{claudeIcon && (
+									<img
+										src={claudeIcon}
+										alt="Claude"
+										className="size-10 opacity-90"
+									/>
+								)}
+								<p className="text-sm text-muted-foreground">
+									Start a Claude Code session
+								</p>
+								<p className="text-xs text-muted-foreground/60">
+									Ask to make changes, @mention files, or run /commands.
+								</p>
+								<div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+									{[
+										"Explain this codebase",
+										"What changed on this branch?",
+										"Run /review on my current changes",
+									].map((prompt) => (
+										<button
+											key={prompt}
+											type="button"
+											onClick={() => onSend(prompt)}
+											className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+										>
+											{prompt}
+										</button>
+									))}
+								</div>
 							</div>
-						</div>
-					) : restoring && timeline.items.length === 0 ? (
-						// Nothing painted yet, but there IS something coming. Once the first
-						// rows land this falls through to the real timeline, so the skeleton
-						// is never shown over partial content.
-						<SessionTranscriptSkeleton />
-					) : (
-						<SessionTimelineView
-							timeline={timeline}
-							onInterrupt={onInterrupt}
-							sessionKey={draftKey}
-							scrollRef={scrollRef}
-							followingRef={stickRef}
-							onBeforeRevealHistory={() => {
-								stickRef.current = false;
-							}}
-						/>
-					)}
-					{draftKey && (
-						<SessionPermissionRequests
-							sessionKey={draftKey}
-							requests={timeline.permissions ?? []}
-						/>
-					)}
-					{timeline.status === "error" &&
-					!timeline.usageRecovery &&
-					onRestart ? (
-						// A dead session isn't a dead pane: the conversation is still on disk,
-						// so offer the way back rather than making the user close the tab.
-						// It sits at the END of the conversation, where the session stopped,
-						// instead of in chrome that would compete with the composer.
-						//
-						// TWO WAYS BACK, because stopping has two reasons. Usually the
-						// session died and you want it again; often — the whole reason
-						// `/swap` exists — you stopped it BECAUSE the account ran low, and
-						// what you want is the same conversation on a different one. That
-						// second case used to mean closing the tab and finding the session
-						// again in the recent list, so it is offered here rather than left
-						// as a slash command you have to know about.
-						<div className="flex flex-wrap items-center gap-2 px-4 pb-2">
-							<AgentSetup agent="claude" compact onReady={onRestart} />
-							<button
-								type="button"
-								onClick={onRestart}
-								className="rounded-md border border-border px-2 py-1 text-xs text-foreground transition-colors duration-100 hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-							>
-								Restart session
-							</button>
-							{onSwapAccount ? (
-								<ResumeWithAccount
-									pinnedAccountId={pinnedAccountId}
-									runningConfigDir={accountConfigDir}
-									onPick={onSwapAccount}
-								/>
-							) : null}
-							<span className="text-xs text-muted-foreground/70">
-								Picks the conversation back up where it stopped.
-							</span>
-						</div>
-					) : null}
-				</div>
-			</section>
+						) : restoring && timeline.items.length === 0 ? (
+							// Nothing painted yet, but there IS something coming. Once the first
+							// rows land this falls through to the real timeline, so the skeleton
+							// is never shown over partial content.
+							<SessionTranscriptSkeleton />
+						) : (
+							<SessionTimelineView
+								timeline={timeline}
+								navigationHost={conversation ? navigationHost : null}
+								onInterrupt={onInterrupt}
+								sessionKey={draftKey}
+								scrollRef={scrollRef}
+								followingRef={stickRef}
+								onBeforeRevealHistory={() => {
+									stickRef.current = false;
+								}}
+							/>
+						)}
+						{draftKey && (
+							<SessionPermissionRequests
+								sessionKey={draftKey}
+								requests={timeline.permissions ?? []}
+							/>
+						)}
+						{timeline.status === "error" &&
+						!timeline.usageRecovery &&
+						onRestart ? (
+							// A dead session isn't a dead pane: the conversation is still on disk,
+							// so offer the way back rather than making the user close the tab.
+							// It sits at the END of the conversation, where the session stopped,
+							// instead of in chrome that would compete with the composer.
+							//
+							// TWO WAYS BACK, because stopping has two reasons. Usually the
+							// session died and you want it again; often — the whole reason
+							// `/swap` exists — you stopped it BECAUSE the account ran low, and
+							// what you want is the same conversation on a different one. That
+							// second case used to mean closing the tab and finding the session
+							// again in the recent list, so it is offered here rather than left
+							// as a slash command you have to know about.
+							<div className="flex flex-wrap items-center gap-2 px-4 pb-2">
+								<AgentSetup agent="claude" compact onReady={onRestart} />
+								<button
+									type="button"
+									onClick={onRestart}
+									className="rounded-md border border-border px-2 py-1 text-xs text-foreground transition-colors duration-100 hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+								>
+									Restart session
+								</button>
+								{onSwapAccount ? (
+									<ResumeWithAccount
+										pinnedAccountId={pinnedAccountId}
+										runningConfigDir={accountConfigDir}
+										onPick={onSwapAccount}
+									/>
+								) : null}
+								<span className="text-xs text-muted-foreground/70">
+									Picks the conversation back up where it stopped.
+								</span>
+							</div>
+						) : null}
+					</div>
+				</section>
+				{conversation && showJump && (
+					<button
+						type="button"
+						className="codex-jump"
+						aria-label="Jump to latest message"
+						onClick={jumpToLatest}
+					>
+						<ArrowDown size={16} />
+					</button>
+				)}
+			</div>
+			{conversation &&
+				timeline.status === "streaming" &&
+				!restoring &&
+				!timeline.usageRecovery && (
+					<div className="claude-conversation-working">
+						<WorkingIndicator startedAt={timeline.workingSince} />
+					</div>
+				)}
 			{timeline.usageRecovery && draftKey && (
 				<ClaudeUsageRecovery
 					paneId={draftKey}

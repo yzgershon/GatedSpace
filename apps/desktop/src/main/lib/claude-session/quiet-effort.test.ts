@@ -11,6 +11,8 @@ const result = (text = "Set effort level to xhigh", changes = {}) =>
 		result: text,
 		...changes,
 	}) as ClaudeStreamEvent;
+const sessionConfirmation =
+	"Set effort level to xhigh (this session only): Deeper reasoning than high, just below maximum (on supported models)";
 test("automatic effort acknowledgements are quiet; deliberate commands are not", () => {
 	const updates = new QuietEffortUpdates();
 	expect(updates.consume(result())).toBe(false);
@@ -25,6 +27,8 @@ test("real replies, errors, different settings and subagents are never swallowed
 	for (const event of [
 		result("Set effort level to high"),
 		result("The command says: Set effort level to xhigh"),
+		result("Set effort level to xhigh and continue"),
+		result(`${sessionConfirmation}\nHere is the rest of the answer.`),
 		result(undefined, { num_turns: 1 }),
 		result(undefined, { is_error: true }),
 		result(undefined, { parent_tool_use_id: "child" }),
@@ -39,10 +43,11 @@ test("synthetic acknowledgement and result are both quiet without capturing stre
 		type: "assistant",
 		message: {
 			model: "<synthetic>",
-			content: [{ type: "text", text: "Set effort level to xhigh" }],
+			content: [{ type: "text", text: sessionConfirmation }],
 		},
 	} as Extract<ClaudeStreamEvent, { type: "assistant" }>;
 	expect(updates.consume(event)).toBe(true);
+	expect(updates.consume({ ...event, error: "api_error" })).toBe(false);
 	expect(updates.consume({ type: "stream_event" } as ClaudeStreamEvent)).toBe(
 		false,
 	);
@@ -52,7 +57,10 @@ test("synthetic acknowledgement and result are both quiet without capturing stre
 			message: { ...event.message, model: "claude" },
 		} as ClaudeStreamEvent),
 	).toBe(false);
-	expect(updates.consume(result())).toBe(true);
+	expect(updates.consume(result(sessionConfirmation))).toBe(true);
+	updates.manual("xhigh");
+	expect(updates.consume(event)).toBe(false);
+	expect(updates.consume(result(sessionConfirmation))).toBe(false);
 });
 test("failed writes can retry and a new process reapplies its preference", () => {
 	const updates = new QuietEffortUpdates();

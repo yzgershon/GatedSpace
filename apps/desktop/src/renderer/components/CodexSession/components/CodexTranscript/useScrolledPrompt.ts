@@ -1,18 +1,16 @@
 import { type RefObject, useLayoutEffect, useState } from "react";
-import type { CodexSessionState } from "shared/codex-session/types";
 
 /** Pin the prompt at the viewport's leading edge, only once its original is gone. */
-export function useScrolledPrompt(
+export function useScrolledPrompt<T extends { id: string; kind: string }>(
 	scroll: RefObject<HTMLElement | null>,
 	content: RefObject<HTMLDivElement | null>,
-	state?: CodexSessionState,
+	items?: readonly T[],
 ) {
 	const [pinnedId, setPinnedId] = useState<string | null>(null);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: streamed snapshots may replace or reorder the measured messages.
 	useLayoutEffect(() => {
 		const viewport = scroll.current;
 		const body = content.current;
-		if (!viewport || !body) return;
+		if (!viewport || !body || !items) return;
 		let frame = 0;
 		const measure = () => {
 			const top = viewport.getBoundingClientRect().top + 1;
@@ -45,8 +43,6 @@ export function useScrolledPrompt(
 			observer.disconnect();
 			viewport.removeEventListener("scroll", schedule);
 		};
-	}, [scroll, content, state]);
-	return state?.items.find(
-		(item) => item.id === pinnedId && item.kind === "user",
-	);
+	}, [scroll, content, items]);
+	return items?.find((item) => item.id === pinnedId && item.kind === "user");
 }

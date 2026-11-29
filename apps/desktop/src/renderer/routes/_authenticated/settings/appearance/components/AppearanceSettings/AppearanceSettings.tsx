@@ -5,6 +5,7 @@ import {
 	type SettingItemId,
 } from "../../../utils/settings-search";
 import { AgentToolbarSection } from "./components/AgentToolbarSection";
+import { ClaudeLayoutSection } from "./components/ClaudeLayoutSection";
 import { FontSettingSection } from "./components/FontSettingSection";
 import { MarkdownStyleSection } from "./components/MarkdownStyleSection";
 import { ScaleSection } from "./components/ScaleSection";
@@ -74,6 +75,10 @@ export function AppearanceSettings({ visibleItems }: AppearanceSettingsProps) {
 				{showThemeSection && <ThemeSection key="theme" />}
 				{showScale && <ScaleSection key="scale" />}
 				<AgentToolbarSection key="agent-toolbar" />
+				{isItemVisible(
+					SETTING_ITEM_ID.APPEARANCE_CLAUDE_LAYOUT,
+					visibleItems,
+				) && <ClaudeLayoutSection key="claude-layout" />}
 				<WorkspaceToolsSection key="workspace-tools" />
 				{isItemVisible(
 					SETTING_ITEM_ID.APPEARANCE_WORKSPACE_ORDER,

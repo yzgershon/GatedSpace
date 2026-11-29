@@ -20,6 +20,7 @@ export function SessionEffortSlider({
 	compact = false,
 	fast = false,
 	onFastChange,
+	fastUsage,
 }: {
 	value: string;
 	options: readonly string[];
@@ -30,6 +31,7 @@ export function SessionEffortSlider({
 	compact?: boolean;
 	fast?: boolean;
 	onFastChange?: (fast: boolean) => void;
+	fastUsage?: string;
 }) {
 	const index = Math.max(0, options.indexOf(value));
 	const [dragging, setDragging] = useState(false);
@@ -42,8 +44,8 @@ export function SessionEffortSlider({
 						className="session-fast-toggle"
 						aria-label="Fast mode"
 						aria-pressed={fast}
-						aria-description="Faster responses use more usage."
-						title={`${fast ? "Turn off" : "Turn on"} Fast mode · uses more usage`}
+						aria-description={fastUsage ?? "Faster responses use more usage."}
+						title={`${fast ? "Turn off" : "Turn on"} Fast mode · ${fastUsage ?? "uses more usage"}`}
 						disabled={disabled}
 						onClick={() => onFastChange(!fast)}
 					>
@@ -109,7 +111,8 @@ export function SessionEffortSlider({
 			</div>
 			{onFastChange && (
 				<p className="session-fast-description" data-active={fast}>
-					{fast ? "Fast on · uses more usage" : "Fast off · standard usage"}
+					{fast ? "Fast on" : "Fast off"} ·{" "}
+					{fastUsage ?? (fast ? "uses more usage" : "standard usage")}
 				</p>
 			)}
 		</div>

@@ -284,6 +284,43 @@ export const RELEASE_HIGHLIGHTS = [
 			},
 		],
 	},
+	{
+		version: "1.18.70",
+		title: "Claude conversations and Overnight Mode",
+		changes: [
+			{
+				title: "Choose how Claude conversations look",
+				detail:
+					"Conversation view groups completed tool activity between messages. Choose Editor in Appearance to see each step inline. Both layouts show one recovery card when you reach a usage limit.",
+			},
+			{
+				title: "Use Claude’s session controls",
+				detail:
+					"Fast mode waits for confirmation from Claude Code. Claude can also use GatedSpace’s desktop controls with the permissions you give that pane.",
+			},
+			{
+				title: "Run a maintenance task with Overnight Mode",
+				detail:
+					"In Flock, open Overnight Mode, choose a Git workspace, and set a goal and stopping limits. Agents work in a separate checkout. Review their changes and verification results in the run report.",
+			},
+		],
+	},
+	{
+		version: "1.18.71",
+		title: "Overnight Mode and Claude conversations",
+		changes: [
+			{
+				title: "Set up an overnight run in Flock",
+				detail:
+					"Choose a workspace, assign your team and set a stopping point in the redesigned Overnight Mode panel. The setup and review screens fit narrow panes, too.",
+			},
+			{
+				title: "Follow Claude as it works",
+				detail:
+					"Conversation view shows tool calls and commands between replies. A live Claude indicator tracks elapsed time above the composer, and messages keep their timestamps.",
+			},
+		],
+	},
 ] as const;
 
 function versionParts(version: string): number[] | null {

@@ -52,6 +52,33 @@ const group: EnsembleGroup = {
 	agreements: ["review", "evidence"],
 };
 
+test("old generated run titles use Overnight Mode while keeping the original review branch", () => {
+	const { storage } = fixture();
+	const goal = "Check the editor ".repeat(10);
+	const title = `Autopilot · ${goal}`.slice(0, 100);
+	const run = {
+		requestId: "6d5dcbc4-59a0-43cb-bacb-266c7a9ad58d",
+		workspaceId: "fixture",
+		branch: "autopilot/existing",
+		baseCommit: "base",
+		worktree: "original-folder",
+		deadline: 1000,
+		maxFixes: 1,
+		rounds: [],
+		recoveries: [],
+	};
+	storage.save([
+		{ ...group, goal: "A revised brief", title, autopilot: run },
+		{ ...group, id: "named", goal, title: "Autopilot notes", autopilot: run },
+		{ ...group, id: "normal", goal, title },
+	]);
+	const [legacy, named, normal] = storage.load();
+	expect(legacy.title).toBe(`Overnight Mode · ${goal}`.slice(0, 100));
+	expect(legacy.autopilot).toEqual(run);
+	expect(named.title).toBe("Autopilot notes");
+	expect(normal.title).toBe(title);
+});
+
 test("atomic snapshots retain group-scoped references and agreements across reload", () => {
 	const { storage } = fixture();
 	expect(storage.load()).toEqual([]);

@@ -11,6 +11,7 @@ export class ClaudeModelCatalog {
 	private settle?: (models: ClaudeModelChoice[]) => void;
 	private timer?: ReturnType<typeof setTimeout>;
 	private closed = false;
+	reportsSignedOut = false;
 
 	constructor(
 		private readonly write: (payload: unknown) => void,
@@ -43,7 +44,14 @@ export class ClaudeModelCatalog {
 			response?: {
 				request_id?: string;
 				subtype?: string;
-				response?: { models?: unknown };
+				response?: {
+					models?: unknown;
+					account?: {
+						apiProvider?: string;
+						tokenSource?: string;
+						apiKeySource?: string;
+					};
+				};
 			};
 		};
 		if (
@@ -51,11 +59,16 @@ export class ClaudeModelCatalog {
 			event.response?.request_id !== this.requestId
 		)
 			return false;
-		this.finish(
+		const info =
 			event.response.subtype === "success"
-				? parseClaudeModels(event.response.response?.models)
-				: [],
-		);
+				? event.response.response
+				: undefined;
+		const account = info?.account;
+		this.reportsSignedOut =
+			account?.apiProvider === "firstParty" &&
+			account.tokenSource === "none" &&
+			(!account.apiKeySource || account.apiKeySource === "none");
+		this.finish(parseClaudeModels(info?.models));
 		return true;
 	}
 

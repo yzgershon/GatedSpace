@@ -16,11 +16,13 @@ function user(text: string): ClaudeStreamEvent {
 	} as unknown as ClaudeStreamEvent;
 }
 
-function localUser(text: string): ClaudeStreamEvent {
+function localUser(text: string, at?: number): ClaudeStreamEvent {
 	return {
 		type: "local_user_message",
+		id: `local-${text}`,
 		text,
-	} as unknown as ClaudeStreamEvent;
+		at,
+	};
 }
 
 function toolResult(toolUseId: string): ClaudeStreamEvent {
@@ -114,6 +116,28 @@ describe("merging the transcript with the live buffer", () => {
 			[localUser("from the phone"), assistant("m9", "on it")],
 		);
 		expect(textsOf(merged)).toEqual(["older", "from the phone", "on it"]);
+	});
+
+	it("joins a saved text-block prompt and keeps an earlier identical exchange", () => {
+		const turn = (at: number): ClaudeStreamEvent => ({
+			type: "user",
+			message: { role: "user", content: [{ type: "text", text: "Continue" }] },
+			timestamp: new Date(at).toISOString(),
+			parent_tool_use_id: null,
+			session_id: "session",
+			uuid: String(at),
+		});
+		const prompt = localUser("Continue", 10_000);
+		const earlier = assistant("first", "First answer");
+		const reply = assistant("second", "Next answer");
+		const merged = mergeTranscriptWithBuffer(
+			[turn(1_000), earlier, turn(10_144), reply],
+			[prompt, reply],
+		);
+		expect(merged).toEqual([turn(1_000), earlier, prompt, reply]);
+		expect(mergeTranscriptWithBuffer([turn(1_000), earlier], [prompt])).toEqual(
+			[turn(1_000), earlier, prompt],
+		);
 	});
 
 	it("appends when the buffer is entirely newer than the file", () => {

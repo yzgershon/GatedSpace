@@ -26,10 +26,8 @@ import type { ClaudeStreamEvent } from "shared/claude-session/events";
 /**
  * A value that is the same for the same turn in both sources.
  *
- * Assistant messages carry an id from the API, which is exact. User turns have
- * no id anywhere, so their text stands in — two identical prompts in a row
- * would be indistinguishable, and joining one turn early is a far better
- * failure than showing the turn twice.
+ * Assistant messages and tool results have shared IDs. A local prompt and its
+ * disk record have different IDs, so use the text and the time it was sent.
  */
 function identityOf(event: ClaudeStreamEvent): string | null {
 	if (event.type === "local_user_message") {
@@ -46,17 +44,18 @@ function identityOf(event: ClaudeStreamEvent): string | null {
 	}
 
 	if (event.type === "user") {
-		if (typeof message.content === "string" && message.content.trim()) {
-			return `u:${message.content.trim()}`;
+		let content = message.content;
+		if (Array.isArray(content)) {
+			const result = content.find((b) => typeof b?.tool_use_id === "string");
+			if (result) return `t:${result.tool_use_id}`;
+			if (
+				!content.every((b) => b?.type === "text" && typeof b.text === "string")
+			)
+				return null;
+			content = content.map((b) => b.text).join("\n");
 		}
-		// Tool results arrive as a content array. They are keyed off the id of the
-		// tool_use they answer, which is stable across both sources.
-		if (Array.isArray(message.content)) {
-			for (const block of message.content) {
-				const id = (block as { tool_use_id?: unknown }).tool_use_id;
-				if (typeof id === "string") return `t:${id}`;
-			}
-		}
+		if (typeof content === "string" && content.trim())
+			return `u:${content.trim()}`;
 	}
 
 	return null;
@@ -69,15 +68,29 @@ export function mergeTranscriptWithBuffer(
 	if (!transcript.length) return [...buffer];
 	if (!buffer.length) return [...transcript];
 
-	const inBuffer = new Set<string>();
+	const inBuffer = new Map<string, number | undefined>();
 	for (const event of buffer) {
 		const identity = identityOf(event);
-		if (identity) inBuffer.add(identity);
+		if (identity && !inBuffer.has(identity))
+			inBuffer.set(
+				identity,
+				event.type === "local_user_message" ? event.at : undefined,
+			);
 	}
 
 	const joinAt = transcript.findIndex((event) => {
 		const identity = identityOf(event);
-		return identity !== null && inBuffer.has(identity);
+		if (identity === null || !inBuffer.has(identity)) return false;
+		const sentAt = inBuffer.get(identity);
+		// A previous "Continue" already on disk belongs to an earlier exchange.
+		if (
+			event.type === "user" &&
+			event.timestamp &&
+			sentAt !== undefined &&
+			Date.parse(event.timestamp) < sentAt
+		)
+			return false;
+		return true;
 	});
 
 	// No overlap found — either the buffer is entirely newer than the file (the

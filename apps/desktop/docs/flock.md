@@ -29,6 +29,14 @@ There is no additional app sidebar or marketing header inside this feature.
 Reference: https://docs.bridgemind.ai/docs/code-mode (inspected 2026-10-22), plus the
 user's open Swarm desktop UI. No third-party code was copied.
 
+## Overnight Mode
+
+Open **Flock → Overnight Mode**, choose a Git workspace and describe the maintenance goal. Choose a coordinator, one to three workers, a time limit and a reviewed-fix limit. Starting a run creates dedicated conversations in a new local worktree based on the workspace’s current commit.
+
+Keep GatedSpace open and the computer awake. Each finding needs a passing review from another member with recorded verification. The team moves to the next finding until a limit is reached or an independent review confirms that no further in-scope issue was reproduced. Provider-reported usage resets can resume an interrupted handoff in the same conversation. Questions and approvals stay with the user.
+
+The **Report** tab shows review evidence, unfinished tasks, the review branch and its changed files. **Pause** holds new handoffs. **Stop** ends the run. After an app restart, the journal is available for inspection and any uncertain delivery requires review.
+
 ## Architecture and delivery guarantees
 
 - `shared/ensemble.ts`: validated group and final-response protocol. The internal

@@ -79,7 +79,11 @@ export function ExchangeJournal({
 							<span>{message.text.slice(0, 145)}</span>
 						</span>
 						<span className="en-exchange-meta">
-							<span>{message.status}</span>
+							<span>
+								{message.status === "waiting-reset"
+									? "Waiting for reset"
+									: message.status}
+							</span>
 							<time>
 								{new Date(message.createdAt).toLocaleTimeString([], {
 									hour: "2-digit",

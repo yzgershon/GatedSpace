@@ -34,6 +34,7 @@ class Transport extends EventEmitter {
 	sent: string[] = [];
 	isRunning = false;
 	autoInit = true;
+	reportsSignedOut = false;
 	constructor(readonly options: ClaudeSessionOptions) {
 		super();
 	}
@@ -123,6 +124,33 @@ test("restoring effort never appears as a reply, replay entry or completed promp
 	expect(manager.getBufferedEvents("pane")).toHaveLength(before + 1);
 });
 
+test("a queued effort confirmation after Claude's final answer leaves the pane idle", () => {
+	const { manager, transport } = fixture();
+	manager.send("pane", "Check the version");
+	manager.send("pane", "/effort xhigh", true);
+	const answer = {
+		type: "result",
+		subtype: "success",
+		is_error: false,
+		num_turns: 5,
+		result: "GatedSpace 1.18.70",
+	};
+	transport.emit("event", answer);
+	const before = [...manager.getBufferedEvents("pane")];
+	const text =
+		"Set effort level to xhigh (this session only): Deeper reasoning than high, just below maximum (on supported models)";
+	transport.emit("event", {
+		type: "assistant",
+		message: { model: "<synthetic>", content: [{ type: "text", text }] },
+	});
+	transport.emit("event", { ...answer, result: text, num_turns: 0 });
+	expect(
+		before.filter((e) => e.type === "result").map((e) => e.result),
+	).toEqual([answer.result]);
+	expect(manager.getBufferedEvents("pane")).toEqual(before);
+	expect(manager.isBusy("pane")).toBe(false);
+});
+
 test("Claude quota is red, replayable and continues the same live conversation once", async () => {
 	const { manager, transport } = fixture();
 	manager.send("pane", "Existing request");
@@ -140,6 +168,54 @@ test("Claude quota is red, replayable and continues the same live conversation o
 	expect(transport.sent).toEqual(["Existing request", USAGE_CONTINUE_MESSAGE]);
 	expect(manager.usageRecovery.get("pane")).toBeNull();
 	expect(sessionEvents.get("pane")?.status).toBe("working");
+});
+
+test("a speed change only consumes its local acknowledgement and keeps a concurrent real reply", async () => {
+	const { manager, transport, transports } = fixture();
+	manager.send("pane", "/effort xhigh", true);
+	const pending = manager.runCommand("pane", "/fast on");
+	const reply = (result: string, num_turns: number) => ({
+		type: "result",
+		num_turns,
+		result,
+		is_error: false,
+	});
+	transport.emit("event", reply("Set effort level to xhigh", 0));
+	transport.emit("event", reply("We discussed fast mode.", 1));
+	transport.emit(
+		"event",
+		reply(
+			"Fast mode unavailable: Fast mode has been disabled by your organization",
+			0,
+		),
+	);
+	expect(await pending).toContain("disabled by your organization");
+	const results = manager
+		.getBufferedEvents("pane")
+		.filter((e) => e.type === "result");
+	expect(results.map((e) => e.result)).toEqual(["We discussed fast mode."]);
+	const off = manager.runCommand("pane", "/fast off");
+	transport.emit("event", reply("Fast mode OFF (this session only)", 0));
+	expect(await off).toContain("OFF");
+	transport.quota();
+	transport.isRunning = false;
+	transport.emit("exit", { code: 0, signal: null });
+	await manager.usageRecovery.continue("pane");
+	expect(transports[1]?.options.fast).toBe(false);
+});
+
+test("a signed-out Claude pane gets a sign-in explanation when the CLI returns its generic organization error", async () => {
+	const { manager, transport } = fixture();
+	transport.reportsSignedOut = true;
+	const reply = manager.runCommand("pane", "/fast on");
+	transport.emit("event", {
+		type: "result",
+		num_turns: 0,
+		is_error: false,
+		result:
+			"Fast mode unavailable: Fast mode has been disabled by your organization",
+	});
+	expect(await reply).toContain("Sign in to Claude for this pane");
 });
 
 test("a disconnected Claude continues its saved ID and retains account, effort, speed and permissions", async () => {

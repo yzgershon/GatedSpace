@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AutopilotRun } from "./autopilot";
 
 export const ensembleProvider = z.enum(["codex", "claude"]);
 export const ensembleContext = z.object({
@@ -73,9 +74,12 @@ export type DeliveryStatus =
 	| "queued"
 	| "sending"
 	| "delivered"
+	| "waiting-reset"
 	| "answered"
 	| "uncertain"
 	| "cancelled";
+export const awaitingReply = (status: DeliveryStatus) =>
+	status === "delivered" || status === "waiting-reset";
 export interface EnsembleMessage {
 	id: string;
 	from: string;
@@ -104,6 +108,8 @@ export interface EnsembleArtifact {
 	versions: { body: string; author: string; at: number; messageId: string }[];
 	reviews: {
 		author: string;
+		verdict?: "pass" | "changes-requested";
+		verification?: string;
 		text: string;
 		version: number;
 		at: number;
@@ -128,6 +134,7 @@ export interface EnsembleEvent {
 	messageId?: string;
 }
 export interface EnsembleGroup {
+	autopilot?: AutopilotRun;
 	id: string;
 	title: string;
 	goal: string;
@@ -173,6 +180,8 @@ export const ensembleAction = z.discriminatedUnion("type", [
 	}),
 	z.object({
 		type: z.literal("review"),
+		verdict: z.enum(["pass", "changes-requested"]).optional(),
+		verification: z.string().trim().min(1).max(4000).optional(),
 		artifactId: identifier,
 		version: z.number().int().positive(),
 		text: z.string().min(1).max(8000),
@@ -180,6 +189,7 @@ export const ensembleAction = z.discriminatedUnion("type", [
 	z.object({ type: z.literal("decision"), text: z.string().min(1).max(4000) }),
 	z.object({
 		type: z.literal("complete"),
+		outcome: z.enum(["fixed", "no-findings"]).optional(),
 		artifactId: identifier,
 		text: z.string().min(1).max(4000),
 	}),
@@ -197,6 +207,8 @@ export interface EnsembleSession extends z.infer<typeof memberInput> {
 	status: MemberStatus;
 }
 export interface EnsembleObservation {
+	cwd?: string;
+	usageLimit?: { id: string; resetAt: number | null };
 	status: MemberStatus;
 	conversationId: string | null;
 	response?: { text: string; successful: boolean };

@@ -94,4 +94,32 @@ describe("Claude model capability handshake", () => {
 		});
 		expect(await pending).toEqual([]);
 	});
+
+	test.each([
+		[{ apiProvider: "firstParty", tokenSource: "none" }, true],
+		[
+			{
+				apiProvider: "firstParty",
+				tokenSource: "none",
+				apiKeySource: "config",
+			},
+			false,
+		],
+		[{ apiProvider: "firstParty", tokenSource: "oauth" }, false],
+		[{ apiProvider: "bedrock", tokenSource: "none" }, false],
+		[{}, false],
+	] as const)("only an explicit first-party signed-out account is identified (%j)", async (account, expected) => {
+		const { catalog, writes } = setup();
+		const pending = catalog.read();
+		catalog.handle({
+			type: "control_response",
+			response: {
+				request_id: (writes[0] as { request_id: string }).request_id,
+				subtype: "success",
+				response: { account },
+			},
+		});
+		await pending;
+		expect(catalog.reportsSignedOut).toBe(expected);
+	});
 });

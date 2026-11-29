@@ -34,14 +34,14 @@ export class QuietEffortUpdates {
 			if (event.is_error || event.num_turns !== 0) return false;
 			text = event.result ?? "";
 		} else if (event.type === "assistant") {
-			if (event.message.model !== "<synthetic>") return false;
+			if (event.error || event.message.model !== "<synthetic>") return false;
 			if (event.message.content.some((b) => b.type !== "text")) return false;
 			text = event.message.content
 				.map((b) => (b.type === "text" ? b.text : ""))
 				.join("");
 		} else return false;
 		const match =
-			/^(?:Set (?:reasoning )?effort(?: level)? to|(?:Reasoning )?effort(?: level)? (?:set|reset) to)\s+(low|medium|high|xhigh|max|auto|ultracode)[.!]?$/i.exec(
+			/^(?:Set (?:reasoning )?effort(?: level)? to|(?:Reasoning )?effort(?: level)? (?:set|reset) to)\s+(low|medium|high|xhigh|max|auto|ultracode)(?: \(this session only\)(?:: [^\r\n]+)?)?[.!]?$/i.exec(
 				stripVTControlCharacters(text).trim(),
 			);
 		if (!match || !this.pending.has(match[1].toLowerCase())) return false;

@@ -1,0 +1,385 @@
+.ap-setup,
+.ap-report {
+	--ap-tint: color-mix(in srgb, var(--en-pink) 10%, transparent);
+}
+.ap-title,
+.ap-heading,
+.ap-launch-row,
+.ap-branch-note,
+.ap-report > header,
+.ap-section h2,
+.ap-checkout,
+.ap-checkout > div,
+.ap-checkout > span,
+.ap-timing,
+.ap-count,
+.ap-run-state {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.ap-title {
+	justify-content: space-between;
+	flex: none;
+	padding: 16px var(--form-inset);
+	border-bottom: 1px solid var(--en-line);
+	background: linear-gradient(110deg, var(--ap-tint), transparent 68%);
+}
+.ap-heading {
+	min-width: 0;
+	gap: 12px;
+}
+.ap-mark {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 38px;
+	height: 38px;
+	border-radius: 11px;
+	background: var(--ap-tint);
+	color: var(--en-pink);
+}
+.ap-title h1 {
+	font-size: 21px;
+	font-weight: 600;
+	letter-spacing: -0.035em;
+}
+.ap-title p,
+.ap-hint,
+.ap-branch-note,
+.ap-timing,
+.ap-count,
+.ap-report .ap-no-reviews {
+	color: var(--en-muted);
+	font-size: 12px;
+	line-height: 1.5;
+}
+.ap-title p {
+	margin-top: 3px;
+}
+.ap-setup .ap-back {
+	flex: none;
+	font-size: 12px;
+}
+.ap-form-body {
+	flex: 0 1 auto;
+	min-inline-size: 0;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	margin: 0;
+	border: 0;
+	padding: 0;
+}
+.ap-mission {
+	padding: 17px var(--form-inset);
+	display: grid;
+	gap: 13px;
+}
+.ap-mission label {
+	gap: 5px;
+	color: var(--en-ink);
+	font-weight: 500;
+}
+.ap-form-body :is(select, textarea) {
+	width: 100%;
+	font-weight: 400;
+	color: var(--en-ink);
+	font-size: 13px;
+}
+.ap-form-body textarea {
+	min-height: 68px;
+	line-height: 1.5;
+}
+.ap-picker {
+	position: relative;
+	display: block;
+	min-width: 0;
+}
+.ap-picker select {
+	min-height: 34px;
+	padding: 6px 29px 6px 10px;
+	appearance: none;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+.ap-picker > svg:last-child,
+.ap-provider > span,
+.ap-workspace-picker > svg:first-child {
+	position: absolute;
+	top: 50%;
+	transform: translateY(-50%);
+	pointer-events: none;
+}
+.ap-picker > svg:last-child {
+	right: 9px;
+	color: var(--en-muted);
+}
+.ap-provider > span,
+.ap-workspace-picker > svg:first-child {
+	display: flex;
+	left: 10px;
+	color: var(--en-muted);
+}
+.ap-form-body :is(.ap-provider, .ap-workspace-picker) select {
+	padding-left: 35px;
+}
+.ap-configuration {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	border-top: 1px solid var(--en-line);
+}
+.ap-section {
+	display: flex;
+	min-width: 0;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 9px;
+	padding: 16px var(--form-inset);
+}
+.ap-section + .ap-section {
+	border-inline-start: 1px solid var(--en-line);
+}
+.ap-section h2 {
+	margin-bottom: 3px;
+}
+.ap-section h2 svg,
+.ap-timing > svg,
+.ap-branch-note > svg,
+.ap-checkout svg {
+	color: var(--en-muted);
+}
+.ap-role,
+.ap-section .ap-limit {
+	display: flex;
+	min-width: 0;
+	align-items: center;
+	gap: 8px;
+	color: var(--en-muted);
+	font-size: 12px;
+}
+.ap-role .ap-picker,
+.ap-limit .ap-picker {
+	margin-left: auto;
+	width: 54%;
+}
+.ap-role > label {
+	flex-shrink: 0;
+}
+.ap-role > button {
+	padding: 4px;
+	width: 27px;
+	min-height: 29px;
+	flex: none;
+}
+.ap-section .ap-add {
+	align-self: flex-start;
+	color: var(--en-muted);
+	padding: 3px 5px;
+	min-height: 31px;
+	border-color: transparent;
+	font-size: 12px;
+}
+.ap-section .ap-hint {
+	margin-top: 2px;
+}
+.ap-launch {
+	flex: none;
+	padding: 12px var(--form-inset);
+	border-top: 1px solid var(--en-line);
+	background: color-mix(in srgb, var(--en-bg) 34%, var(--en-panel));
+}
+.ap-launch-row {
+	justify-content: space-between;
+	gap: 18px;
+}
+.ap-branch-note {
+	max-width: 40ch;
+	gap: 9px;
+}
+.ap-launch button {
+	flex: none;
+	white-space: nowrap;
+	font-size: 12px;
+}
+.en-main:has(> .ap-report-panel) {
+	display: block;
+	width: 100%;
+	max-width: 880px;
+	margin-inline: auto;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+.ap-report-panel {
+	min-width: 0;
+}
+.ap-report {
+	width: 100%;
+	min-width: 0;
+	margin: 12px 0;
+	padding: clamp(12px, 2cqi, 20px);
+	border: 1px solid var(--en-line);
+	border-radius: 12px;
+	background: var(--en-panel);
+}
+.ap-report > header {
+	flex-wrap: wrap;
+	gap: 10px;
+}
+.ap-report h2 {
+	font-size: 16px;
+}
+.ap-report .ap-run-state {
+	color: var(--en-muted);
+	font-size: 12px;
+	gap: 6px;
+}
+.ap-run-state::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--en-muted);
+}
+.ap-run-state[data-status="running"]::before {
+	background: var(--en-pink);
+}
+.ap-run-state[data-status="completed"]::before {
+	background: var(--en-green);
+}
+.ap-run-state:is([data-status="waiting"], [data-status="paused"])::before {
+	background: var(--warning, #d9ad65);
+}
+.ap-count {
+	margin-left: auto;
+	font-variant-numeric: tabular-nums;
+}
+.ap-timing {
+	flex-wrap: wrap;
+	margin-block: 14px 9px;
+}
+.ap-reset {
+	color: var(--en-ink);
+}
+.ap-report .ap-no-reviews {
+	padding-bottom: 12px;
+}
+.ap-round,
+.ap-checkout {
+	border-top: 1px solid var(--en-line);
+}
+.ap-round summary {
+	display: flex;
+	gap: 9px;
+	align-items: center;
+	cursor: pointer;
+	list-style: none;
+	min-height: 40px;
+}
+.ap-round summary > :first-child {
+	color: var(--en-green);
+}
+.ap-round summary > :last-child {
+	margin-left: auto;
+}
+.ap-round[open] summary > :last-child {
+	transform: rotate(180deg);
+}
+.ap-round p,
+.ap-round ul {
+	padding: 0 0 10px 25px;
+	overflow-wrap: anywhere;
+}
+.ap-round p + p {
+	color: var(--en-muted);
+}
+.ap-checkout {
+	justify-content: space-between;
+	flex-wrap: wrap;
+	padding-top: 12px;
+}
+.ap-checkout > div {
+	min-width: 0;
+	flex: 1 1 160px;
+}
+.ap-checkout > span {
+	flex-wrap: wrap;
+}
+.ap-checkout code,
+.ap-files code {
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+.ap-files {
+	padding-top: 10px;
+}
+.ap-files ul {
+	max-height: 160px;
+	overflow: auto;
+	padding-inline-start: 20px;
+}
+.ensemble-workspace .ap-error {
+	color: var(--destructive, #ff9d9a);
+	margin-bottom: 8px;
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+.ap-spinner {
+	animation: ap-spin 1s linear infinite;
+}
+@keyframes ap-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.ap-spinner {
+		animation: none;
+	}
+}
+@container (max-width: 560px) {
+	.ap-configuration {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.ap-section + .ap-section {
+		border-inline-start: 0;
+		border-top: 1px solid var(--en-line);
+	}
+	.ap-role .ap-picker,
+	.ap-limit .ap-picker {
+		width: min(60%, 210px);
+	}
+	.ap-launch-row {
+		flex-wrap: wrap;
+		gap: 10px;
+	}
+	.ap-launch button {
+		margin-left: auto;
+	}
+}
+@container (max-width: 390px) {
+	.ap-title {
+		padding-block: 11px;
+	}
+	.ap-title h1 {
+		font-size: 18px;
+	}
+	.ap-heading {
+		gap: 7px;
+	}
+	.ap-heading .ap-mark {
+		width: 29px;
+		height: 29px;
+		border-radius: 8px;
+	}
+	.ap-heading .ap-mark svg {
+		width: 17px;
+	}
+	.ap-back {
+		padding-inline: 7px;
+	}
+	.ap-count {
+		margin-left: 0;
+	}
+}

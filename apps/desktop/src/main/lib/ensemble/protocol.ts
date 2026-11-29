@@ -18,6 +18,13 @@ This is a GatedSpace collaboration delivery, separate from your existing convers
 Group: ${group.title} (${group.id})
 You: ${member?.id}, ${member?.role}. ${member?.id === group.commanderId ? "You are coordinator: delegate, reconcile recommendations, and synthesize the deliverable." : "Contribute independent judgment; you may disagree and message any member."}
 Goal: ${group.goal}
+${
+	group.autopilot
+		? `Overnight Mode maintenance run in your dedicated review checkout. Stay within the user goal and this checkout. Inspect one distinct issue at a time, reproduce it, delegate the smallest correction, and test it. Keep any commits local to the review branch. Leave publishing, external messages, account changes and destructive actions for the user. Ask through the normal approval flow when needed. A permission request is never a usage limit.
+Reviewed findings so far: ${JSON.stringify(group.autopilot.rounds.map((r) => r.title))}. Limit: ${group.autopilot.maxFixes} fixes. Deadline: ${new Date(group.autopilot.deadline).toISOString()}.
+For each finding publish a NEW artifact containing reproduction, changed files, tests and remaining issues. Ask a different member to independently check the current revision. Their review action must include "verdict" ("pass" or "changes-requested") and "verification" (specific checks and results). Fix and re-review any rejected revision. The coordinator closes this finding with a complete action plus "outcome":"fixed". GatedSpace starts the next investigation. If there is no further reproducible in-scope issue, independently review the investigation evidence and complete with "outcome":"no-findings". Do not invent a fix to fill the limit.`
+		: ""
+}
 Completion criteria: ${group.criteria}
 Working agreements: ${
 		ensembleAgreements
@@ -43,9 +50,9 @@ Available actions (omit those not needed; maximum 8):
 {"type":"send","to":"member-id","kind":"assignment|review|message","text":"Specific request or contribution"}
 {"type":"task","id":"short-id","title":"Deliverable","owner":"member-id","status":"todo|doing|review|done","dependsOn":[]}
 {"type":"artifact","id":"short-id","title":"Readable title","body":"Full Markdown deliverable"}
-{"type":"review","artifactId":"short-id","version":1,"text":"Concrete assessment"}
+{"type":"review","artifactId":"short-id","version":1,${group.autopilot ? '"verdict":"pass","verification":"Checks and results",' : ""}"text":"Concrete assessment"}
 {"type":"decision","text":"Decision and reason"}
-{"type":"complete","artifactId":"short-id","text":"Explain how the criteria are met"}
+{"type":"complete","artifactId":"short-id",${group.autopilot ? '"outcome":"fixed",' : ""}"text":"Explain how the criteria are met"}
 Only the coordinator can assign other members, record group decisions, or complete. Members can update their own tasks and publish/review artifacts. Completion requires all tasks done, an artifact reviewed by another member at its current version, and no outstanding deliveries. Publish the deliverable before requesting review. Send requests explicitly; writing about a handoff alone does not deliver it. Never claim that a queued message was answered. Your actual tools remain available within the user's existing authorization; this protocol itself executes no commands.`;
 }
 

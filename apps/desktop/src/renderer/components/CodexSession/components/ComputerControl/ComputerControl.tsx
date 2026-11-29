@@ -8,7 +8,14 @@ import {
 } from "shared/computer-use";
 import "./computer-control.css";
 
-export function ComputerControl({ paneId }: { paneId: string }) {
+export function ComputerControl({
+	paneId,
+	provider = "codex",
+}: {
+	paneId: string;
+	provider?: "codex" | "claude";
+}) {
+	const owner = `${provider}:${paneId}`;
 	const [state, setState] = useState<ComputerUseState>({ phase: "off" });
 	const [error, setError] = useState("");
 	useEffect(() => {
@@ -28,6 +35,7 @@ export function ComputerControl({ paneId }: { paneId: string }) {
 			setState(
 				await electronTrpcClient.codexSession.computerEnable.mutate({
 					key: paneId,
+					provider,
 				}),
 			);
 		} catch (e) {
@@ -37,7 +45,7 @@ export function ComputerControl({ paneId }: { paneId: string }) {
 	const active = ["ready", "connecting", "paused", "stopping"].includes(
 		state.phase,
 	);
-	const mine = state.owner === `codex:${paneId}`;
+	const mine = state.owner === owner;
 	const stop = async () => {
 		setError("");
 		try {
@@ -48,7 +56,7 @@ export function ComputerControl({ paneId }: { paneId: string }) {
 	};
 	return (
 		<div className="computer-control" data-active={active}>
-			{state.request?.owner === `codex:${paneId}` && !active && (
+			{state.request?.owner === owner && !active && (
 				<div className="computer-control-request" aria-live="polite">
 					<span title={state.request.reason}>{state.request.reason}</span>
 					<button
@@ -63,7 +71,7 @@ export function ComputerControl({ paneId }: { paneId: string }) {
 						aria-label="Dismiss computer control request"
 						onClick={() => {
 							void electronTrpcClient.codexSession.computerDismissRequest
-								.mutate({ key: paneId })
+								.mutate({ key: paneId, provider })
 								.catch((e) => setError(e.message));
 						}}
 					>

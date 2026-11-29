@@ -1,29 +1,4 @@
-/**
- * Presentational renderer for a Claude Code session timeline.
- *
- * Pure: driven entirely by a `SessionTimeline` (see shared/claude-session/
- * timeline.ts), so it renders identically from a live stream or a captured
- * transcript.
- *
- * The layout tracks the VS Code Claude Code extension on purpose — that's the
- * reading experience being asked for here. The choices that carry weight:
- *
- *   - FULL WIDTH. A centered max-width column starves the two things that need
- *     horizontal room most: a side-by-side diff and an unwrapped shell command.
- *   - STANDALONE DOTS, no connecting rail. A rail implies the steps nest inside
- *     something; they don't. Each dot is a status light, nothing more.
- *   - The prompt is a full-width panel, so a turn boundary is unmistakable when
- *     scrolling fast. A quote bar read as emphasis instead of structure.
- *   - A tool call is a HEADER LINE, not a card: bold name plus the single
- *     argument that says what the call was about. Only tools with something
- *     worth showing get a body at all.
- *   - Shell commands show IN and OUT. Output divorced from the command that
- *     produced it is unreadable one screen later.
- *   - Edits render as a diff headed by "Added N lines" — the shape of the change
- *     is the summary.
- *   - Read renders nothing below its header. The path is the whole story, and a
- *     file dump per read buries the conversation.
- */
+/** Both Claude layouts render the same live or restored transcript. */
 import { cn } from "@superset/ui/utils";
 import { ChevronRight } from "lucide-react";
 import {
@@ -34,8 +9,17 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
+import {
+	ConversationMessage,
+	MessageTime,
+} from "renderer/components/SessionConversation/ConversationMessage";
+import { ConversationNavigation } from "./ConversationNavigation";
+import "renderer/components/CodexSession/codex-session.css";
+import "renderer/components/CodexSession/components/CodexTranscript/activity.css";
 import { MarkdownRenderer } from "renderer/components/MarkdownRenderer";
 import { useSkinTokens } from "renderer/hooks/useSkinTokens";
+import { useClaudeLayout } from "renderer/stores/claude-layout";
 import { useResolvedTheme } from "renderer/stores/theme";
 import {
 	groupSubagents,
@@ -46,9 +30,15 @@ import {
 	type UserTextItem,
 } from "shared/claude-session/timeline";
 import { getEditorTheme } from "shared/themes";
+import { ClaudeActivityRow } from "./ClaudeActivityRow";
 import { ImageChip } from "./ImageChip";
 import { DIFF_MAX_CHARS, SessionDiff } from "./SessionDiff";
-import { foldRuns, foldSummary } from "./tool-folding";
+import {
+	conversationItems,
+	foldRuns,
+	foldSummary,
+	itemsWithRecoveryCard,
+} from "./tool-folding";
 import { useTranscriptWindow } from "./useTranscriptWindow";
 import { WorkingIndicator } from "./WorkingIndicator";
 import { formatThought } from "./working-indicator";
@@ -158,7 +148,7 @@ function Row({
 	children: React.ReactNode;
 }) {
 	return (
-		<div className="relative pl-8">
+		<div data-claude-row={state} className="relative pl-8">
 			<span
 				className={cn(
 					"absolute top-[7px] left-2 size-[7px] shrink-0 rounded-full",
@@ -932,6 +922,7 @@ function PinnedPrompt({ prompt }: { prompt: UserTextItem }) {
 		<div
 			className={cn(
 				"sticky top-0 z-10 rounded-lg border border-border/50 bg-card px-4 py-2.5 text-[13.5px] text-foreground shadow-[0_1px_0_theme(colors.white/6%)_inset,0_6px_16px_-8px_rgb(0_0_0/0.55)]",
+				messageTimestamps && prompt.at !== undefined && "pr-16",
 				/*
 				 * The accent rule is `before:` rather than a real element so it can
 				 * be inset from the rounded corners without a wrapper. It stops at
@@ -1060,6 +1051,7 @@ function splitTurns(items: TimelineItem[]): Turn[] {
 
 export function SessionTimelineView({
 	timeline,
+	navigationHost,
 	onInterrupt,
 	sessionKey,
 	scrollRef,
@@ -1067,6 +1059,7 @@ export function SessionTimelineView({
 	onBeforeRevealHistory,
 }: {
 	timeline: SessionTimeline;
+	navigationHost?: HTMLElement | null;
 	sessionKey?: string;
 	scrollRef?: RefObject<HTMLElement | null>;
 	followingRef?: RefObject<boolean>;
@@ -1081,7 +1074,11 @@ export function SessionTimelineView({
 	 */
 	onInterrupt?: () => void;
 }) {
+	const contentRef = useRef<HTMLDivElement>(null);
 	const { statusLine, toolSummaries } = useSkinTokens();
+	const conversation = useClaudeLayout(
+		(state) => state.layout === "conversation",
+	);
 	/*
 	 * Derived once per items change, not once per render.
 	 *
@@ -1095,8 +1092,13 @@ export function SessionTimelineView({
 		() => groupSubagents(timeline.items),
 		[timeline.items],
 	);
+	const showRecovery = Boolean(timeline.usageRecovery && sessionKey);
+	const visibleItems = useMemo(
+		() => itemsWithRecoveryCard(topLevel, showRecovery),
+		[topLevel, showRecovery],
+	);
 	const history = useTranscriptWindow({
-		items: topLevel,
+		items: visibleItems,
 		sessionKey: sessionKey ?? timeline.header?.sessionId,
 		scrollRef,
 		followingRef,
@@ -1120,28 +1122,138 @@ export function SessionTimelineView({
 	wasStreamingRef.current = streaming;
 	const turnStartedAt = turnStartRef.current;
 
+	function renderConversation(
+		items: TimelineItem[],
+		active: boolean,
+	): React.ReactNode {
+		const visible = conversationItems(items);
+		const lastResponseOrTool = visible.findLastIndex(
+			(item) => item.kind === "text" || item.kind === "tool",
+		);
+		return visible.map((item, index) =>
+			renderItem(item, active, index < lastResponseOrTool),
+		);
+	}
+
+	function renderItem(
+		item: TimelineItem,
+		active = false,
+		commentary = false,
+	): React.ReactNode {
+		if (conversation && item.kind === "result" && item.isError) {
+			return (
+				<div key={item.id} className="codex-error">
+					<span>{item.result?.trim() || "Run failed"}</span>
+					{item.at !== undefined && <MessageTime at={item.at} />}
+				</div>
+			);
+		}
+		if (conversation && item.kind === "text") {
+			return (
+				<ConversationMessage
+					key={item.id}
+					id={item.id}
+					text={item.text}
+					at={item.at}
+					commentary={commentary}
+				/>
+			);
+		}
+		if (conversation && (item.kind === "tool" || item.kind === "thinking")) {
+			const nested =
+				item.kind === "tool" ? groups.get(item.toolUseId) : undefined;
+			return (
+				<ClaudeActivityRow key={item.id} item={item} active={active}>
+					{item.kind === "tool" &&
+						EDIT_TOOLS.has(item.name) &&
+						item.status !== "error" && <DiffPanel item={item} />}
+					{nested?.length ? (
+						<div className="codex-group-rows">
+							{renderConversation(nested, active)}
+						</div>
+					) : null}
+				</ClaudeActivityRow>
+			);
+		}
+		const children =
+			item.kind === "tool" ? groups.get(item.toolUseId) : undefined;
+		return (
+			<TimelineItemRow
+				key={item.id}
+				item={item}
+				subagentChildren={children}
+				subagentDrafts={children ? drafts : undefined}
+				streaming={drafts.has(item.id)}
+			/>
+		);
+	}
+
 	return (
-		<div className="flex w-full flex-col px-4 py-4">
+		<div
+			ref={contentRef}
+			data-claude-layout={conversation ? "conversation" : "editor"}
+			className={cn(
+				conversation
+					? "codex-transcript w-full min-w-0"
+					: "flex w-full min-w-0 flex-col px-4 py-4",
+			)}
+		>
+			{conversation &&
+				navigationHost &&
+				scrollRef &&
+				createPortal(
+					<ConversationNavigation
+						items={history.items}
+						scroll={scrollRef}
+						content={contentRef}
+						onNavigate={() => {
+							if (followingRef) followingRef.current = false;
+						}}
+						onEarlier={history.hasEarlier ? history.loadEarlier : undefined}
+					/>,
+					navigationHost,
+				)}
 			{history.hasEarlier && (
 				<button
 					type="button"
 					onClick={history.loadEarlier}
-					className="mb-4 w-full rounded-md py-2 text-center text-xs text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+					className={
+						conversation
+							? "codex-earlier"
+							: "mb-4 w-full rounded-md py-2 text-center text-xs text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+					}
 				>
 					Load earlier messages
 				</button>
 			)}
 			{turns.map((turn, index) => (
-				<div key={turn.id} className={cn(index > 0 && "mt-6")}>
-					{turn.prompt ? (
-						/*
-						 * Sticky, so the prompt you're reading the answer to stays in view.
-						 * Each turn being its own container is what makes plain CSS do the
-						 * right thing: turn N's prompt pins while you're inside turn N,
-						 * then the previous one takes over as you scroll back.
-						 */
-						<PinnedPrompt prompt={turn.prompt} />
-					) : null}
+				<div
+					key={turn.id}
+					className={conversation ? "codex-turn" : cn(index > 0 && "mt-6")}
+				>
+					{turn.prompt &&
+						(conversation ? (
+							<ConversationMessage
+								id={turn.prompt.id}
+								text={turn.prompt.text}
+								user
+								at={turn.prompt.at}
+								attachments={
+									turn.prompt.attachments?.length ? (
+										<div className="codex-message-images">
+											{turn.prompt.attachments.map((attachment, i) => (
+												<ImageChip
+													key={`${attachment.name}-${i}`}
+													attachment={attachment}
+												/>
+											))}
+										</div>
+									) : undefined
+								}
+							/>
+						) : (
+							<PinnedPrompt prompt={turn.prompt} />
+						))}
 					{turn.items.length > 0 ? (
 						/*
 						 * gap-2 rather than gap-3. Vertical air is the scarcest thing in
@@ -1149,30 +1261,22 @@ export function SessionTimelineView({
 						 * what the agent is doing — and the status dots already separate
 						 * one call from the next without needing space to do it.
 						 */
-						<div className="mt-2 flex flex-col gap-2">
-							{foldRuns(turn.items, toolSummaries, groups, drafts).map(
-								(entry) =>
-									entry.kind === "fold" ? (
-										<FoldedTools key={entry.id} items={entry.items} />
-									) : (
-										<TimelineItemRow
-											key={entry.item.id}
-											item={entry.item}
-											subagentChildren={
-												entry.item.kind === "tool"
-													? groups?.get(entry.item.toolUseId)
-													: undefined
-											}
-											subagentDrafts={
-												entry.item.kind === "tool" &&
-												groups?.has(entry.item.toolUseId)
-													? drafts
-													: undefined
-											}
-											streaming={drafts.has(entry.item.id)}
-										/>
-									),
-							)}
+						<div
+							className={conversation ? "min-w-0" : "mt-2 flex flex-col gap-2"}
+						>
+							{conversation
+								? renderConversation(
+										turn.items,
+										streaming && index === turns.length - 1,
+									)
+								: foldRuns(turn.items, toolSummaries, groups, drafts).map(
+										(entry) =>
+											entry.kind === "fold" ? (
+												<FoldedTools key={entry.id} items={entry.items} />
+											) : (
+												renderItem(entry.item)
+											),
+									)}
 						</div>
 					) : null}
 				</div>
@@ -1190,7 +1294,7 @@ export function SessionTimelineView({
 			 * going, and for how long" continuously, which is the only question
 			 * being asked.
 			 */}
-			{timeline.status === "streaming" ? (
+			{!conversation && streaming ? (
 				<div className={cn("flex items-baseline", turns.length > 0 && "mt-3")}>
 					<WorkingIndicator
 						startedAt={turnStartedAt}

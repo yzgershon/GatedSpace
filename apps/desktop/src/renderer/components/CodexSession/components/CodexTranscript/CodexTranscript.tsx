@@ -76,7 +76,7 @@ export function CodexTranscript({
 		observer.observe(content.current);
 		return () => observer.disconnect();
 	}, []);
-	const pinned = useScrolledPrompt(scroll, content, state);
+	const pinned = useScrolledPrompt(scroll, content, state?.items);
 	return (
 		<div className="codex-transcript-wrap">
 			<div className="codex-scroll-area">

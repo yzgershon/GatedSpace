@@ -17,16 +17,9 @@ import {
 	asyncQuestionInput,
 } from "./questions";
 import { resolveNativeCodex } from "./resolve-native";
+import { CodexRpcError } from "./rpc-error";
 
-export class CodexRpcError extends Error {
-	constructor(
-		message: string,
-		readonly code: number,
-		readonly data?: unknown,
-	) {
-		super(message);
-	}
-}
+export { CodexRpcError };
 
 /** Skip our interactive shell wrappers; app-server requires clean JSONL stdio. */
 export function resolveCodexExecutable() {

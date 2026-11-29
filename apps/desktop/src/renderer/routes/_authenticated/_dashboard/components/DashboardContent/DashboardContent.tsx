@@ -22,7 +22,7 @@ export function DashboardContent({ children }: { children: ReactNode }) {
 		<div className="relative flex flex-1 min-h-0 min-w-0">
 			<div
 				className="flex flex-1 min-h-0 min-w-0"
-				style={{ visibility: flock.open ? "hidden" : undefined }}
+				style={{ display: flock.open ? "none" : undefined }}
 				aria-hidden={flock.open || undefined}
 				inert={flock.open}
 			>
@@ -33,8 +33,8 @@ export function DashboardContent({ children }: { children: ReactNode }) {
 					aria-label="Flock workspace"
 					aria-hidden={!flock.open || undefined}
 					inert={!flock.open}
-					className="absolute inset-0 flex min-h-0 min-w-0 overflow-hidden"
-					style={{ visibility: flock.open ? undefined : "hidden" }}
+					className="absolute inset-0 isolate flex min-h-0 min-w-0 overflow-hidden bg-[var(--gs-pane-well)] p-[calc(var(--gs-pane-inset,0px)*2)]"
+					style={{ display: flock.open ? undefined : "none" }}
 				>
 					<EnsembleErrorBoundary>
 						<Suspense

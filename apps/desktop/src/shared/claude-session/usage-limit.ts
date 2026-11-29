@@ -46,11 +46,18 @@ export function claudeUsageLimit(
 	let quotaError = false;
 	if (event.type === "assistant") {
 		quotaError = event.error === "rate_limit";
-		if (!quotaError) return null;
+		if (!quotaError && event.message.model !== "<synthetic>") return null;
 		message = event.message.content
 			.filter((b) => b.type === "text")
 			.map((b) => b.text)
 			.join("\n");
+		if (
+			!quotaError &&
+			!/^you(?:['’]ve| have) (?:hit|reached) (?:your |the )?(?:[\w -]+ )?limit\b/i.test(
+				message.trim(),
+			)
+		)
+			return null;
 	} else if (event.type === "result" && event.is_error) {
 		message = [
 			event.result,
@@ -66,7 +73,9 @@ export function claudeUsageLimit(
 		)
 	)
 		return null;
-	const label = /\bresets?\s+([^\n]+)/i.exec(message)?.[1];
+	const label = /\bresets?\s+([^\n]+)/i
+		.exec(message)?.[1]
+		?.split(/\s+[·•]\s+/)[0];
 	return {
 		message: message || "Claude's account usage limit was reached.",
 		resetAt: label ? claudeResetLabel(label, now) : null,

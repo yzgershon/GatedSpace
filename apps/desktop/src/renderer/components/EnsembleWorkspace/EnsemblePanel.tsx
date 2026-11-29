@@ -54,6 +54,10 @@ export function EnsemblePanel({ active = true }: { active?: boolean }) {
 			snapshot={snapshot.data}
 			workspaces={workspaces.data ?? []}
 			actions={{
+				startAutopilot: (input) =>
+					mutate(() => api.startAutopilot.mutate(input)),
+				reviewFiles: (id) => api.reviewFiles.query({ id }),
+				openReviewFolder: (id) => api.openReviewFolder.mutate({ id }),
 				create: (input) => mutate(() => api.create.mutate(input)),
 				control: (id, action) =>
 					mutate(() => api.control.mutate({ id, action })),

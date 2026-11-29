@@ -42,6 +42,29 @@ function fixture() {
 	const backend = new FakeBackend();
 	return { backend, service: new ComputerUseService(() => backend) };
 }
+
+test.each([
+	"claude",
+	"codex",
+])("%s receives one fresh observation per action using the same desktop backend", async (provider) => {
+	const { service, backend } = fixture();
+	const pane = `${provider}:fixture`;
+	try {
+		await service.enable(pane);
+		expect(await service.discover(pane)).toEqual(tools);
+		const result = await service.call(pane, "Click", {}, true);
+		expect(result.content).toContainEqual({
+			type: "image",
+			data: "fixture",
+			mimeType: "image/png",
+		});
+		expect(backend.calls).toEqual(["Click", "Screenshot"]);
+		await service.pause(pane);
+		expect(service.get()).toMatchObject({ phase: "paused", owner: pane });
+	} finally {
+		await service.stop();
+	}
+});
 function gate() {
 	let release = () => {};
 	const promise = new Promise<void>((resolve) => {

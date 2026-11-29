@@ -1,9 +1,13 @@
 import { observable } from "@trpc/server/observable";
+import { shell } from "electron";
+import { reviewFiles } from "main/lib/ensemble/autopilot-checkout";
 import {
 	createEnsembleSession,
 	ensembleService,
+	startAutopilot,
 } from "main/lib/ensemble/service";
 import { listBridgeWorkspaceTargets } from "main/lib/mobile-bridge/workspace-targets";
+import { startAutopilotInput } from "shared/autopilot";
 import {
 	createEnsembleInput,
 	ensembleProvider,
@@ -20,6 +24,20 @@ export const createEnsembleRouter = () =>
 			sessions: await ensembleService().transport.list(),
 		})),
 		workspaces: publicProcedure.query(() => listBridgeWorkspaceTargets()),
+		startAutopilot: publicProcedure
+			.input(startAutopilotInput)
+			.mutation(({ input }) => startAutopilot(input)),
+		reviewFiles: publicProcedure.input(id).query(({ input }) => {
+			const run = ensembleService().get(input.id).autopilot;
+			if (!run) throw new Error("This group has no Overnight Mode checkout.");
+			return reviewFiles(run);
+		}),
+		openReviewFolder: publicProcedure.input(id).mutation(async ({ input }) => {
+			const run = ensembleService().get(input.id).autopilot;
+			if (!run) throw new Error("This group has no review folder.");
+			const error = await shell.openPath(run.worktree);
+			if (error) throw new Error(error);
+		}),
 		create: publicProcedure
 			.input(createEnsembleInput)
 			.mutation(({ input }) => ensembleService().create(input)),

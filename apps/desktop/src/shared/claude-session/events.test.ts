@@ -5,6 +5,7 @@ import {
 	type ClaudeStreamEvent,
 	isInitEvent,
 	isResultEvent,
+	parseLiveStreamLine,
 	parseStreamLine,
 } from "./events";
 
@@ -34,6 +35,28 @@ function loadEvents(file: string): ClaudeStreamEvent[] {
 }
 
 describe("parseStreamLine against real captured transcripts", () => {
+	it("timestamps live messages and requests once, preserving provider and historical times", () => {
+		const receipt = Date.parse("2026-11-28T19:42:05Z");
+		const source = "2026-11-28T19:40:00Z";
+		for (const type of ["assistant", "user", "result"]) {
+			const raw = JSON.stringify({ type });
+			expect(parseLiveStreamLine(raw, receipt)).toHaveProperty(
+				"timestamp",
+				new Date(receipt).toISOString(),
+			);
+			expect(parseStreamLine(raw)).not.toHaveProperty("timestamp");
+			expect(
+				parseLiveStreamLine(
+					JSON.stringify({ type, timestamp: source }),
+					receipt,
+				),
+			).toHaveProperty("timestamp", source);
+		}
+		expect(
+			parseLiveStreamLine('{"type":"stream_event"}', receipt),
+		).not.toHaveProperty("timestamp");
+	});
+
 	it("parses every non-blank line in both samples", () => {
 		for (const file of SAMPLES) {
 			const text = readFileSync(join(PLANS_DIR, file), "utf-8");

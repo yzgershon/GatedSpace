@@ -1,5 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { MessageTime } from "renderer/components/SessionConversation/ConversationMessage";
 import type { CodexItem } from "shared/codex-session/types";
 import { TranscriptImages } from "./TranscriptImages";
 
@@ -7,9 +8,11 @@ import { TranscriptImages } from "./TranscriptImages";
 export function PinnedUserMessage({
 	item,
 	sessionKey,
+	at,
 }: {
-	item: CodexItem;
+	item: Pick<CodexItem, "id" | "text" | "images" | "imagePaths">;
 	sessionKey?: string;
+	at?: number;
 }) {
 	const [expanded, setExpanded] = useState(false);
 	const [overflowing, setOverflowing] = useState(false);
@@ -32,6 +35,7 @@ export function PinnedUserMessage({
 			data-expanded={expanded}
 			data-pinned-id={item.id}
 		>
+			{at !== undefined && <MessageTime at={at} />}
 			{imageCount > 0 && (
 				<div className="codex-pinned-images">
 					<TranscriptImages
