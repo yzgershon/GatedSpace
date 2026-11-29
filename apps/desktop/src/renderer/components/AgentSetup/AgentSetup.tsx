@@ -11,10 +11,12 @@ import { AgentInstallDialog } from "./components/AgentInstallDialog/AgentInstall
 export function AgentSetup({
 	agent,
 	compact = false,
+	compactLabel,
 	onReady,
 }: {
 	agent: SetupAgent;
 	compact?: boolean;
+	compactLabel?: string;
 	onReady?: () => void;
 }) {
 	const [installing, setInstalling] = useState(false);
@@ -66,7 +68,7 @@ export function AgentSetup({
 					onClick={() => (installed ? setAccounts(true) : setInstalling(true))}
 				>
 					{compact
-						? `Set up ${name}`
+						? (compactLabel ?? `Set up ${name}`)
 						: installed
 							? account?.signedIn
 								? "Manage accounts"

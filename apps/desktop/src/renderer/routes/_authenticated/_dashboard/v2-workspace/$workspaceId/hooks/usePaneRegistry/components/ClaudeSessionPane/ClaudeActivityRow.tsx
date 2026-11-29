@@ -119,7 +119,7 @@ export function ClaudeActivityRow({
 	return (
 		<ActivityDisclosure
 			icon={icon}
-			label={label}
+			label={item.status === "interrupted" ? `${item.name} interrupted` : label}
 			running={running}
 			failed={item.status === "error" ? "Failed" : undefined}
 			meta={item.at !== undefined && <MessageTime at={item.at} />}

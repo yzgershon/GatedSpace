@@ -1,7 +1,6 @@
 name: Build Desktop App
 
-# GatedSpace ships Windows only (x64 + arm64). The upstream macOS/Linux jobs
-# were removed — see git history if they're ever needed again.
+# Public Windows installers target x64. Personal ARM64 builds use the local worker.
 
 on:
   workflow_call:
@@ -45,8 +44,6 @@ jobs:
           # rebuild (better-sqlite3, node-pty) needs a VS it recognizes.
           - arch: x64
             os: windows-2022
-          - arch: arm64
-            os: windows-11-arm
 
     defaults:
       run:
@@ -73,13 +70,6 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen --ignore-scripts
-
-      # postinstall (which normally runs this) is skipped by --ignore-scripts
-      # and exits early in CI. win32-arm64 needs the hand-built binaries that
-      # upstream packages don't publish to npm.
-      - name: Install vendored win32-arm64 native binaries
-        if: matrix.arch == 'arm64'
-        run: bun scripts/vendor-native-win-arm64.ts
 
       - name: Install desktop native dependencies
         working-directory: apps/desktop
@@ -136,6 +126,7 @@ jobs:
         working-directory: apps/desktop
         env:
           TARGET_ARCH: ${{ matrix.arch }}
+          NEXT_PUBLIC_RELEASE_BUILD: "1"
         # Native dependencies were prepared above and are validated by prepackage.
         run: bun run package -- --publish never --config ${{ inputs.electron_builder_config }} --${{ matrix.arch }} --config.npmRebuild=false
 
@@ -164,8 +155,6 @@ jobs:
           fi
           echo "Update manifest: $MANIFEST"
 
-          # electron-builder names the unpacked dir win-unpacked (x64) or
-          # win-arm64-unpacked (arm64)
           UNPACKED=$(find release -maxdepth 1 -type d -name "win*unpacked" | head -1)
           if [ -z "$UNPACKED" ]; then
             echo "::error::No win-unpacked directory found in release/"

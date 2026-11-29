@@ -700,7 +700,8 @@ export function restartSession(key: string): void {
 			cwd: options.cwd,
 			workspaceId: options.workspaceId,
 			model: options.model,
-			configDir: options.configDir,
+			configDir:
+				options.configDir ?? entry.snapshot.accountConfigDir ?? undefined,
 			permissionMode: entry.snapshot.mode,
 			resumeSessionId: sessionId ?? options.resumeSessionId,
 			binary: options.binary,

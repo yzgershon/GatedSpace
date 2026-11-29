@@ -135,6 +135,34 @@ test("only the current quota notice and its failed summary are replaced by a vis
 	expect(timeline.items).toHaveLength(8);
 });
 
+test("both layouts keep older stops and show the latest interruption only in its recovery panel", () => {
+	const stop = {
+		type: "user",
+		message: {
+			role: "user",
+			content: [{ type: "text", text: "[Request interrupted by user]" }],
+		},
+	};
+	const timeline = buildTimeline([
+		{ type: "local_user_message", id: "first", text: "First" },
+		{ ...stop, uuid: "older-stop" },
+		{ type: "local_user_message", id: "second", text: "Second" },
+		{ ...stop, uuid: "current-stop" },
+	] as ClaudeStreamEvent[]);
+	const visible = itemsWithRecoveryCard(
+		timeline.items,
+		false,
+		timeline.turnRecovery,
+	);
+	for (const layoutItems of [visible, conversationItems(visible)])
+		expect(layoutItems.map((item) => item.id)).toEqual([
+			"first",
+			"older-stop",
+			"second",
+		]);
+	expect(itemsWithRecoveryCard(timeline.items, false)).toEqual(timeline.items);
+});
+
 describe("foldSummary", () => {
 	test("counts each tool by its own verb and noun", () => {
 		expect(

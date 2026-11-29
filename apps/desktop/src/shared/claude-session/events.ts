@@ -318,6 +318,7 @@ export interface UserImagePayload extends UserAttachment {
  * resume a session that's already open elsewhere). Never emitted by the CLI.
  */
 export interface LocalNoticeEvent {
+	cause?: "missing-cli" | "process-exit";
 	type: "local_notice";
 	id: string;
 	text: string;

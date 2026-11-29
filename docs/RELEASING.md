@@ -3,8 +3,8 @@
 GatedSpace is a Windows-focused fork of Superset. A change usually reaches users
 two ways, and **most changes want BOTH** unless you were told to scope it to one:
 
-1. **Public release** — the GitHub release every installed app auto-updates from.
-2. **Personal / dev build** — a build for the maintainer's own machine, updated
+1. **Public Windows x64** — the installer published on GitHub for the public update feed.
+2. **Personal Windows ARM64** — a build for the maintainer's own machine, updated
    from the local release folder through the app's Update button.
 
 ## Use the right command — there are two, and they are different
@@ -35,8 +35,11 @@ That one command does the whole dance:
 - pushes `windows-port` to the private `archive` remote (full history)
 - squashes the tree into ONE snapshot commit on public `main` (via `git commit-tree`)
 - tags `desktop-v<version>` on that snapshot
-- watches the **Release Desktop App** workflow (builds x64 + arm64)
-- publishes the release → every installed app offers the update within a few hours
+- watches the **Release Desktop App** workflow build and test Windows x64
+- publishes one public installer, `GatedSpace-x64.exe`, with its blockmap and update manifest
+
+Public installations through 1.18.71 share the Windows update feed. That feed
+now offers x64. The personal ARM64 installation checks its local release folder.
 
 Flags: `--dry-run` (plan only, touches nothing), `--no-publish` (leave a draft),
 `--daemon` (also patch-bump pty-daemon).
@@ -69,8 +72,8 @@ Flags: `--dry-run` (plan only, touches nothing), `--no-publish` (leave a draft),
   workflow may be red from pre-existing, unrelated files — that does **not** block
   the release and is not yours to fix mid-ship.
 - Keep the root `node-gyp` override at a Visual Studio 2026-compatible version.
-  GitHub's `windows-11-arm` runner now supplies VS 2026; the `node-gyp` 11.x
-  dependency selected by `@electron/rebuild` 4.0.3 cannot detect it. The pinned
+  The `node-gyp` 11.x dependency selected by `@electron/rebuild` 4.0.3
+  cannot detect VS 2026. The pinned
   override is consumed on a fresh install; an existing Bun store can retain an
   older nested link, so validate dependency changes from a clean install.
 - If a ship fails partway (transient push error, etc.) it is safe to **re-run the
@@ -206,7 +209,7 @@ HANDOFF.md. Reporting does not install or publish anything by itself.
 
 For public builds, check the release workflow's final status and source snapshot
 before interpreting a local watcher exit as a build failure. The watcher can stop
-after GitHub has already created both installers and the draft. Record local exit
+after GitHub has already created the x64 installer and draft. Record local exit
 codes for diagnosis; require a successful workflow and an exact source-tree match
 before verifying artifacts. If those checks pass, resume download, verification,
 and publication of the existing draft. Do not rebuild or retag that version.

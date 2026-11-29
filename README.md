@@ -16,7 +16,7 @@ Gemini and Copilot, can run in terminal panes.
 [![Release](https://img.shields.io/github/v/release/yzgershon/GatedSpace?label=release&color=2b4fd7)](https://github.com/yzgershon/GatedSpace/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yzgershon/GatedSpace/total?color=2b4fd7)](https://github.com/yzgershon/GatedSpace/releases)
 [![CI](https://github.com/yzgershon/GatedSpace/actions/workflows/ci.yml/badge.svg)](https://github.com/yzgershon/GatedSpace/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64%20%C2%B7%20ARM64-0078D6)](https://github.com/yzgershon/GatedSpace/releases/latest)
+[![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D6)](https://github.com/yzgershon/GatedSpace/releases/latest)
 [![License](https://img.shields.io/badge/license-Elastic%202.0-blue)](./LICENSE.md)
 
 [**Download**](https://github.com/yzgershon/GatedSpace/releases/latest) &nbsp;&bull;&nbsp;
@@ -34,15 +34,8 @@ Gemini and Copilot, can run in terminal panes.
 
 ## Download
 
-Grab the installer for your PC from the
-[latest release](https://github.com/yzgershon/GatedSpace/releases/latest):
-
-| Your PC | Installer |
-|---|---|
-| Most Windows PCs (Intel or AMD) | [`GatedSpace-x64.exe`](https://github.com/yzgershon/GatedSpace/releases/latest/download/GatedSpace-x64.exe) |
-| Windows on ARM (Snapdragon laptops, Surface Pro X, etc.) | [`GatedSpace-arm64.exe`](https://github.com/yzgershon/GatedSpace/releases/latest/download/GatedSpace-arm64.exe) |
-
-Not sure which? Open **Settings → System → About** and check **System type**.
+Download the [Windows x64 installer](https://github.com/yzgershon/GatedSpace/releases/latest/download/GatedSpace-x64.exe) for Intel or AMD PCs.
+For the last native Windows ARM64 installer, see [release 1.18.71](https://github.com/yzgershon/GatedSpace/releases/tag/desktop-v1.18.71).
 
 The app auto-updates from this repository's releases after install.
 
@@ -76,8 +69,8 @@ the [Actions tab](https://github.com/yzgershon/GatedSpace/actions).
   already running takes you to its existing pane.
 - **Named accounts.** Add Claude and Codex accounts with recognizable
   nicknames, inspect their available usage, and switch accounts from a session.
-- **Built-in voice typing.** Offline Flow dictation is included in both Windows
-  installers. No separate Flow app, account, or speech-model download is needed.
+- **Built-in voice typing.** The Windows installer includes offline Flow dictation
+  and its speech model.
 - **Local workspace storage.** Public builds do not require a GatedSpace cloud
   account. Agent requests still use your selected provider and its account.
 
@@ -88,13 +81,13 @@ GatedSpace is a Windows port of [Superset](https://github.com/superset-sh/supers
 
 | | Superset (upstream) | GatedSpace |
 |---|---|---|
-| Platforms | macOS, Linux | Windows 10/11, x64 + ARM64 |
+| Platforms | macOS, Linux | Windows 10/11, x64 |
 | Account | Sign-in + cloud backend | None. Fully local |
 | Price | Free tier + paid plans | Free. Every feature unlocked |
 
 ## Requirements
 
-- **Windows 10/11**, x64 or ARM64.
+- **Windows 10/11**, x64.
 - **Your own ChatGPT or Claude account** and an internet connection for agent work.
 
 Public installers include Git for local project history. You do not need to

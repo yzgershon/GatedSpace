@@ -640,7 +640,9 @@ function ToolCall({
 	const failed = item.status === "error";
 
 	let body: React.ReactNode = null;
-	if (failed && output) {
+	if (item.status === "interrupted") {
+		body = <ToolNote>Interrupted before a result was received.</ToolNote>;
+	} else if (failed && output) {
 		body = <OutputPanel text={output} />;
 	} else if (SHELL_TOOLS.has(item.name)) {
 		body = <ShellPanel item={item} />;
@@ -662,7 +664,7 @@ function ToolCall({
 	}
 
 	return (
-		<Row state={item.status === "running" ? "running" : item.status}>
+		<Row state={item.status === "interrupted" ? "prose" : item.status}>
 			{/*
 			 * No per-tool spinner. `Row` already pulses its dot while a tool runs
 			 * and turns it green when it finishes, and the working line above is
@@ -847,6 +849,14 @@ const TimelineItemRow = memo(function TimelineItemRow({
 			);
 		}
 		case "notice":
+			if (item.interrupted) {
+				return (
+					<div className="flex items-center gap-2 text-xs text-muted-foreground">
+						<span>{item.text}</span>
+						{item.at !== undefined && <MessageTime at={item.at} />}
+					</div>
+				);
+			}
 			// A boundary, not a problem: the conversation carries on, it just runs
 			// differently from here. A wavy rule reads as a seam in the transcript
 			// where a bordered callout would read as something having gone wrong.
@@ -1093,9 +1103,10 @@ export function SessionTimelineView({
 		[timeline.items],
 	);
 	const showRecovery = Boolean(timeline.usageRecovery && sessionKey);
+	const turnRecovery = sessionKey ? timeline.turnRecovery : undefined;
 	const visibleItems = useMemo(
-		() => itemsWithRecoveryCard(topLevel, showRecovery),
-		[topLevel, showRecovery],
+		() => itemsWithRecoveryCard(topLevel, showRecovery, turnRecovery),
+		[topLevel, showRecovery, turnRecovery],
 	);
 	const history = useTranscriptWindow({
 		items: visibleItems,
@@ -1166,7 +1177,8 @@ export function SessionTimelineView({
 				<ClaudeActivityRow key={item.id} item={item} active={active}>
 					{item.kind === "tool" &&
 						EDIT_TOOLS.has(item.name) &&
-						item.status !== "error" && <DiffPanel item={item} />}
+						item.status !== "error" &&
+						item.status !== "interrupted" && <DiffPanel item={item} />}
 					{nested?.length ? (
 						<div className="codex-group-rows">
 							{renderConversation(nested, active)}

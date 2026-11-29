@@ -25,12 +25,13 @@ import type {
 	ToolResultBlock,
 	UserAttachment,
 } from "./events";
+import { isInterruptedResult, isInterruptMarker } from "./interruption";
 import { isSyntheticUserTurn } from "./synthetic-user-turn";
 import { claudeUsageLimit } from "./usage-limit";
 
 export type { UserAttachment } from "./events";
 
-export type ToolStatus = "running" | "success" | "error";
+export type ToolStatus = "running" | "success" | "error" | "interrupted";
 
 export interface UserTextItem {
 	kind: "user";
@@ -79,6 +80,8 @@ export interface ToolItem {
 /** GatedSpace explaining itself in the transcript, not part of the chat. */
 export interface NoticeItem {
 	kind: "notice";
+	interrupted?: true;
+	at?: number;
 	id: string;
 	text: string;
 	/** This notice explains why the session stopped. */
@@ -199,6 +202,14 @@ const EMPTY_TURN_TOKENS: TurnTokens = { committed: 0, live: 0, open: false };
 
 export type SessionStatus = "idle" | "streaming" | "done" | "error";
 
+export interface ClaudeTurnRecovery {
+	kind: "interrupted" | "failed" | "disconnected" | "install" | "sign-in";
+	itemId: string;
+	relatedItemId?: string;
+	at?: number;
+	detail?: string;
+}
+
 /**
  * A block currently being streamed in token by token. `key` is how the SSE
  * deltas address it (they only carry a block index, so it's scoped by which
@@ -211,6 +222,7 @@ export interface DraftBlock {
 }
 
 export interface SessionTimeline {
+	turnRecovery?: ClaudeTurnRecovery;
 	/** Wall-clock start of the current turn, including any steering messages. */
 	workingSince?: number;
 	usageRecovery?: import("../usage-recovery").UsageRecoveryState | null;
@@ -297,6 +309,7 @@ export function withUserMessage(
 ): SessionTimeline {
 	return {
 		...state,
+		turnRecovery: undefined,
 		status: "streaming",
 		...(state.status === "streaming" && state.workingSince !== undefined
 			? {}
@@ -598,6 +611,31 @@ export function readAssistantContext(
 	return tokens > 0 ? tokens : undefined;
 }
 
+function stopTurn(
+	state: SessionTimeline,
+	id: string,
+	at?: number,
+): SessionTimeline {
+	if (state.usageRecovery || state.turnRecovery?.kind === "interrupted")
+		return state;
+	return {
+		...state,
+		status: "idle",
+		workingSince: undefined,
+		drafts: [],
+		permissions: [],
+		turnRecovery: { kind: "interrupted", itemId: id, at },
+		items: [
+			...state.items.map((item) =>
+				item.kind === "tool" && item.status === "running"
+					? { ...item, status: "interrupted" as const }
+					: item,
+			),
+			{ kind: "notice", id, interrupted: true, text: "Response stopped", at },
+		],
+	};
+}
+
 /** Apply one protocol event, returning the next immutable timeline state. */
 export function applyEvent(
 	state: SessionTimeline,
@@ -608,6 +646,7 @@ export function applyEvent(
 			return {
 				...state,
 				usageRecovery: event.recovery,
+				turnRecovery: undefined,
 				...(event.recovery
 					? { status: "error" as const, drafts: [], workingSince: undefined }
 					: {}),
@@ -626,6 +665,23 @@ export function applyEvent(
 			);
 
 		case "local_notice":
+			// A process can exit immediately after reporting the reason it stopped.
+			// Keep the actionable cause and attach any exit diagnostics to it.
+			if (event.cause === "process-exit") {
+				if (state.usageRecovery) return state;
+				const previous = state.turnRecovery;
+				if (previous?.kind === "sign-in" || previous?.kind === "failed")
+					return {
+						...state,
+						drafts: [],
+						permissions: [],
+						workingSince: undefined,
+						turnRecovery: {
+							...previous,
+							detail: [previous.detail, event.text].filter(Boolean).join("\n"),
+						},
+					};
+			}
 			return {
 				...state,
 				// A fatal notice is the end of the story: settle the status and drop
@@ -636,6 +692,14 @@ export function applyEvent(
 							workingSince: undefined,
 							drafts: [],
 							permissions: [],
+							turnRecovery: {
+								kind:
+									event.cause === "missing-cli"
+										? ("install" as const)
+										: ("disconnected" as const),
+								itemId: event.id,
+								detail: event.text,
+							},
 						}
 					: {}),
 				items: [
@@ -665,6 +729,10 @@ export function applyEvent(
 				// must stop measuring deltas against the old one. `costUsd` itself is
 				// deliberately untouched — that is the number this fixes.
 				costUsdThisRun: 0,
+				turnRecovery:
+					state.turnRecovery?.kind === "interrupted"
+						? state.turnRecovery
+						: undefined,
 				header: {
 					sessionId: event.session_id,
 					model: event.model,
@@ -686,6 +754,8 @@ export function applyEvent(
 			const parentToolUseId = event.parent_tool_use_id;
 			const at = parseEventTime(event.timestamp);
 			const quota = claudeUsageLimit(event);
+			const needsSignIn =
+				!parentToolUseId && event.error === "authentication_failed";
 			let items = state.items;
 			let drafts = state.drafts;
 			let changed = false;
@@ -748,7 +818,10 @@ export function applyEvent(
 			}
 			return {
 				...state,
-				status: "streaming",
+				status: state.usageRecovery || needsSignIn ? "error" : "streaming",
+				turnRecovery: needsSignIn
+					? { kind: "sign-in", itemId: `${event.uuid}:0`, at }
+					: undefined,
 				items,
 				drafts,
 				...(usage ? { usage } : {}),
@@ -757,9 +830,11 @@ export function applyEvent(
 		}
 
 		case "stream_event":
-			return applyStreamDelta(state, event);
+			return state.usageRecovery ? state : applyStreamDelta(state, event);
 
 		case "user": {
+			if (isInterruptMarker(event))
+				return stopTurn(state, event.uuid, parseEventTime(event.timestamp));
 			// Harness-injected turns (background-task notifications and the like)
 			// arrive as user events because that is what they are to the model.
 			// Rendering one as a prompt pins `<task-notification>` XML to the top
@@ -848,6 +923,7 @@ export function applyEvent(
 		}
 
 		case "result": {
+			if (event.parent_tool_use_id) return state;
 			const at = parseEventTime(event.timestamp);
 			// Only the window size comes from here — see readContextWindow for why
 			// its token counts can't be used as a context measure.
@@ -858,21 +934,62 @@ export function applyEvent(
 				event.is_error &&
 				!event.result &&
 				!(Array.isArray(event.errors) && event.errors.length);
+			const interrupted = isInterruptedResult(event);
 			const quotaResult =
 				claudeUsageLimit(event) ||
 				((followsQuota || state.usageRecovery) &&
-					(!event.is_error || bareFailure));
+					(!event.is_error || bareFailure || interrupted));
 			const usage: SessionUsage | undefined = state.usage
 				? { ...state.usage, ...(contextWindow ? { contextWindow } : {}) }
 				: contextWindow
 					? { contextTokens: 0, contextWindow }
 					: undefined;
-			return {
-				...state,
-				status: event.is_error || state.usageRecovery ? "error" : "done",
-				workingSince: undefined,
+			const settledUsage = {
 				...(usage ? { usage } : {}),
 				...accrueCost(state, event.total_cost_usd),
+			};
+			if (
+				!quotaResult &&
+				!state.usageRecovery &&
+				(interrupted ||
+					(bareFailure && state.turnRecovery?.kind === "interrupted"))
+			) {
+				return { ...stopTurn(state, event.uuid, at), ...settledUsage };
+			}
+			const needsSignIn =
+				event.api_error_status === 401 ||
+				state.turnRecovery?.kind === "sign-in";
+			const detail =
+				event.result?.trim() ||
+				(Array.isArray(event.errors)
+					? event.errors
+							.filter((s): s is string => typeof s === "string")
+							.join("\n")
+					: "");
+			return {
+				...state,
+				status:
+					event.is_error || state.usageRecovery || needsSignIn
+						? "error"
+						: "done",
+				workingSince: undefined,
+				drafts: [],
+				...settledUsage,
+				turnRecovery:
+					(event.is_error || needsSignIn) &&
+					!state.usageRecovery &&
+					!quotaResult
+						? {
+								kind: needsSignIn ? "sign-in" : "failed",
+								itemId: event.uuid,
+								relatedItemId:
+									needsSignIn && state.turnRecovery?.kind === "sign-in"
+										? state.turnRecovery.itemId
+										: undefined,
+								at,
+								detail,
+							}
+						: undefined,
 				items: [
 					...state.items,
 					{
@@ -880,7 +997,7 @@ export function applyEvent(
 						id: event.uuid,
 						...(at === undefined ? {} : { at }),
 						...(quotaResult ? { usageLimit: true as const } : {}),
-						result: event.result,
+						result: event.is_error ? detail : event.result,
 						isError: event.is_error,
 						costUsd: event.total_cost_usd,
 						durationMs: event.duration_ms,

@@ -51,36 +51,20 @@ jobs:
           echo "Current tag: ${CURRENT_TAG}"
           echo "Previous tag: ${PREVIOUS_TAG:-none}"
 
-      # Both arch manifests are named latest.yml, so merge-multiple clobbers
-      # one — harmless, the merge step below overwrites it with the real
-      # two-arch manifest.
-      - name: Download all artifacts
+      - name: Download x64 installer and update manifest
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: release-artifacts
-          pattern: desktop-win-*
+          pattern: desktop-win-x64-*
           merge-multiple: true
 
-      - name: Merge Windows auto-update manifests
-        uses: ./.github/actions/merge-win-manifests
-        with:
-          artifact-prefix: desktop
-          manifest-name: latest.yml
-
-      - name: Create stable-named copies for latest download URLs
+      - name: Prepare the public x64 download
         run: |
           cd release-artifacts
-          # Stable-named copies (without version) for /releases/latest/download/ URLs
-          for file in *.exe; do
-            if [[ -f "$file" ]]; then
-              # e.g. GatedSpace-1.14.1-x64.exe -> x64
-              arch=$(echo "$file" | sed -E 's/.*-([^-]+)\.exe$/\1/')
-              cp "$file" "GatedSpace-${arch}.exe"
-              echo "Created stable copy: GatedSpace-${arch}.exe"
-            fi
-          done
-          echo "Release artifacts:"
-          ls -la
+          test -s GatedSpace-x64.exe
+          test -s GatedSpace-x64.exe.blockmap
+          test -s latest.yml
+          grep -Fq 'url: GatedSpace-x64.exe' latest.yml
 
       - name: Generate release notes
         id: release_notes
@@ -108,8 +92,7 @@ jobs:
             echo ""
             echo "| Your PC | Installer |"
             echo "|---|---|"
-            echo "| Most Windows PCs (Intel/AMD) | \`GatedSpace-*-x64.exe\` |"
-            echo "| Windows on ARM (Snapdragon, Surface Pro X, etc.) | \`GatedSpace-*-arm64.exe\` |"
+            echo "| Windows x64 (Intel/AMD) | \`GatedSpace-x64.exe\` |"
             echo ""
             echo "Not sure? Open Settings > System > About and check \"System type\"."
             echo ""
@@ -129,7 +112,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "${{ github.ref_name }}" \
-            release-artifacts/* \
+            release-artifacts/GatedSpace-x64.exe release-artifacts/GatedSpace-x64.exe.blockmap release-artifacts/latest.yml \
             --title "GatedSpace ${{ github.ref_name }}" \
             --notes-file release_notes.md \
             --draft

@@ -7,7 +7,11 @@
  * renderer, so importing it from a test errors at module load. Anything here
  * is pure and importable, which is what makes it testable at all.
  */
-import type { TimelineItem, ToolItem } from "shared/claude-session/timeline";
+import type {
+	ClaudeTurnRecovery,
+	TimelineItem,
+	ToolItem,
+} from "shared/claude-session/timeline";
 
 /**
  * Tools whose whole story is their header line.
@@ -99,12 +103,19 @@ export function conversationItems(items: TimelineItem[]): TimelineItem[] {
 	return visible;
 }
 
-/** The visible recovery card describes the latest quota failure. Keep older turns intact. */
+/** Hide only the transcript entries represented by the current recovery panel. */
 export function itemsWithRecoveryCard(
 	items: TimelineItem[],
 	showCard: boolean,
+	recovery?: ClaudeTurnRecovery,
 ): TimelineItem[] {
-	if (!showCard) return items;
+	if (!showCard)
+		return recovery
+			? items.filter(
+					(item) =>
+						item.id !== recovery.itemId && item.id !== recovery.relatedItemId,
+				)
+			: items;
 	const lastPrompt = items.findLastIndex((item) => item.kind === "user");
 	return items.filter(
 		(item, index) =>
@@ -138,6 +149,7 @@ export function foldRuns(
 	const foldable = (item: TimelineItem): item is ToolItem =>
 		item.kind === "tool" &&
 		item.status !== "running" &&
+		item.status !== "interrupted" &&
 		FOLDABLE_TOOLS.has(item.name) &&
 		!drafts?.has(item.id) &&
 		!groups?.get(item.toolUseId)?.length;

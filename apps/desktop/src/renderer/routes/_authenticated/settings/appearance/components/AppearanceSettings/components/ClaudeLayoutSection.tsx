@@ -13,12 +13,12 @@ export function ClaudeLayoutSection() {
 						[
 							"conversation",
 							"Conversation",
-							"Chat bubbles with expandable activity.",
+							"Codex-style chat with expandable tool activity.",
 						],
 						[
 							"editor",
 							"Editor",
-							"Full-width timeline with inline tools and pinned prompts.",
+							"The original Claude pane with inline tools and pinned prompts.",
 						],
 					] as const
 				).map(([value, title, description]) => (

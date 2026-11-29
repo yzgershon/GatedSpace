@@ -257,10 +257,10 @@ async function publishRelease(
 ): Promise<void> {
 	const sha = snapshot;
 	let job: BuildJob = {
-		id: `public-${opts.version}`,
+		id: `public-${opts.version.replaceAll(".", "-")}`,
 		version: opts.version,
 		channel: "public",
-		architectures: ["x64", "arm64"],
+		architectures: ["x64"],
 		sourceCommit: snapshot,
 		stage: "building",
 		message: "Waiting for the public build workflow",
@@ -354,7 +354,7 @@ async function publishRelease(
 			verified: true,
 			message: "Installers verified; preparing publication",
 		});
-		success("Installers built for x64 and arm64");
+		success("Public Windows x64 installer built");
 	}
 
 	// The workflow creates the release as a draft; a draft serves no update
@@ -394,10 +394,10 @@ async function publishRelease(
 		report({
 			stage: "ready",
 			published: true,
-			message: "Public x64 and ARM64 installers verified and published",
+			message: "Public Windows x64 installer verified and published",
 			url: `https://github.com/${repo}/releases/tag/${tag}`,
 		});
-	success(`Published ${tag} — every installed app will offer this update.`);
+	success(`Published ${tag} to the public Windows update feed.`);
 }
 
 export async function runShip(argv: string[]): Promise<void> {

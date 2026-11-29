@@ -24,6 +24,7 @@ import {
 } from "@superset/shared/session-lock";
 import type {
 	ClaudeStreamEvent,
+	LocalNoticeEvent,
 	UserImagePayload,
 } from "shared/claude-session/events";
 import {
@@ -44,6 +45,7 @@ import { UsageRecovery } from "../usage-recovery/usage-recovery";
 import { CompactionGuard } from "./compaction-guard";
 import { getSessionCost, recordSessionCost } from "./cost-store";
 import { QuietEffortUpdates } from "./quiet-effort";
+import { ClaudeNotInstalledError } from "./resolve-native";
 import { resolveResumeClaim } from "./resume-claim";
 import { canResumeUnderConfigDir } from "./transcript";
 import { type ClaudeSessionOptions, ClaudeSessionTransport } from "./transport";
@@ -118,7 +120,7 @@ export class ClaudeSessionManager extends EventEmitter {
 	private options = new Map<string, ClaudeSessionOptions>();
 	private efforts = new Map<string, string>();
 	private quietEfforts = new Map<string, QuietEffortUpdates>();
-	readonly usageRecovery = new UsageRecovery({
+	readonly usageRecovery: UsageRecovery = new UsageRecovery({
 		changed: (key, recovery) => {
 			sessionEvents.usageBlocked(key, Boolean(recovery));
 			const event: ClaudeStreamEvent = {
@@ -136,81 +138,13 @@ export class ClaudeSessionManager extends EventEmitter {
 			}
 			this.emit(`event:${key}`, event);
 		},
-		resume: async (key, message = USAGE_CONTINUE_MESSAGE) => {
-			if (this.busy.has(key) || this.captures.has(key))
-				throw new Error(
-					"Wait for the current turn or settings change to finish before continuing.",
-				);
-			const permissions = this.buffers
-				.get(key)
-				?.findLast((e) => e.type === "local_permissions");
-			if (
-				permissions?.type === "local_permissions" &&
-				permissions.requests.length
-			)
-				throw new Error(
-					"Answer or dismiss the pending question before continuing.",
-				);
-			if (!this.isRunning(key)) {
-				const options = this.options.get(key);
-				const sessionId = this.sessionIds.get(key);
-				if (!options || !sessionId)
-					throw new Error("Reopen this saved conversation before continuing.");
-				await new Promise<void>((resolve, reject) => {
-					const cleanup = () => {
-						clearTimeout(timer);
-						this.off(`event:${key}`, ready);
-						this.off(`exit:${key}`, exited);
-					};
-					const ready = (event: ClaudeStreamEvent) => {
-						if (event.type === "system" && event.subtype === "init") {
-							cleanup();
-							resolve();
-						} else if (event.type === "local_notice" && event.fatal) {
-							cleanup();
-							reject(new Error(event.text));
-						}
-					};
-					const exited = () => {
-						cleanup();
-						reject(
-							new Error(
-								"Claude disconnected before continuing. Your conversation is saved.",
-							),
-						);
-					};
-					const timer = setTimeout(() => {
-						cleanup();
-						reject(
-							new Error(
-								"Claude did not reconnect in time. Try Continue session again.",
-							),
-						);
-					}, 30_000);
-					this.on(`event:${key}`, ready);
-					this.on(`exit:${key}`, exited);
-					try {
-						this.start(
-							key,
-							{ ...options, resumeSessionId: sessionId, forkSession: false },
-							true,
-						);
-					} catch (error) {
-						cleanup();
-						reject(error);
-					}
-				});
-				if (this.sessionIds.get(key) !== sessionId)
-					throw new Error("The reconnected Claude conversation changed.");
-				if (!this.usageRecovery.isContinuing(key))
-					throw new Error("Continuation canceled.");
-				const effort = this.efforts.get(key);
-				if (effort) this.send(key, `/effort ${effort}`, true);
-			}
-			if (!this.usageRecovery.isContinuing(key))
-				throw new Error("Continuation canceled.");
-			this.send(key, message, false, [], true);
-		},
+		resume: (key, message = USAGE_CONTINUE_MESSAGE) =>
+			this.resumeTurn(
+				key,
+				message,
+				() => this.usageRecovery.isContinuing(key),
+				true,
+			),
 		reset: async (key) => {
 			const configDir = this.options.get(key)?.configDir;
 			if (!configDir) return null;
@@ -218,6 +152,110 @@ export class ClaudeSessionManager extends EventEmitter {
 			return readProfileQuotaReset(configDir);
 		},
 	});
+
+	private manualContinuations = new Map<string, symbol>();
+
+	async continueStoppedTurn(key: string): Promise<void> {
+		if (this.usageRecovery.get(key))
+			throw new Error("Use the usage limit controls to continue.");
+		if (this.manualContinuations.has(key))
+			throw new Error("This conversation is already reconnecting.");
+		const attempt = Symbol();
+		this.manualContinuations.set(key, attempt);
+		try {
+			await this.resumeTurn(
+				key,
+				"Continue from where you stopped. Check the current state first and pick up the unfinished work.",
+				() =>
+					this.manualContinuations.get(key) === attempt &&
+					!this.usageRecovery.get(key),
+				false,
+			);
+		} finally {
+			if (this.manualContinuations.get(key) === attempt)
+				this.manualContinuations.delete(key);
+		}
+	}
+
+	private async resumeTurn(
+		key: string,
+		message: string,
+		stillCurrent: () => boolean,
+		quota: boolean,
+	): Promise<void> {
+		if (this.busy.has(key) || this.captures.has(key))
+			throw new Error(
+				"Wait for the current turn or settings change to finish before continuing.",
+			);
+		const permissions = this.buffers
+			.get(key)
+			?.findLast((e) => e.type === "local_permissions");
+		if (
+			permissions?.type === "local_permissions" &&
+			permissions.requests.length
+		)
+			throw new Error(
+				"Answer or dismiss the pending question before continuing.",
+			);
+		if (!this.isRunning(key)) {
+			const options = this.options.get(key);
+			const sessionId = this.sessionIds.get(key);
+			if (!options || !sessionId)
+				throw new Error("Reopen this saved conversation before continuing.");
+			await new Promise<void>((resolve, reject) => {
+				const cleanup = () => {
+					clearTimeout(timer);
+					this.off(`event:${key}`, ready);
+					this.off(`exit:${key}`, exited);
+				};
+				const ready = (event: ClaudeStreamEvent) => {
+					if (event.type === "system" && event.subtype === "init") {
+						cleanup();
+						resolve();
+					} else if (event.type === "local_notice" && event.fatal) {
+						cleanup();
+						reject(new Error(event.text));
+					}
+				};
+				const exited = () => {
+					cleanup();
+					reject(
+						new Error(
+							"Claude disconnected before continuing. Your conversation is saved.",
+						),
+					);
+				};
+				const timer = setTimeout(() => {
+					cleanup();
+					reject(
+						new Error(
+							"Claude did not reconnect in time. Try Continue session again.",
+						),
+					);
+				}, 30_000);
+				this.on(`event:${key}`, ready);
+				this.on(`exit:${key}`, exited);
+				try {
+					this.start(
+						key,
+						{ ...options, resumeSessionId: sessionId, forkSession: false },
+						true,
+					);
+				} catch (error) {
+					cleanup();
+					reject(error);
+				}
+			});
+			if (this.sessionIds.get(key) !== sessionId)
+				throw new Error("The reconnected Claude conversation changed.");
+			if (!stillCurrent()) throw new Error("Continuation canceled.");
+			const effort = this.efforts.get(key);
+			if (effort) this.send(key, `/effort ${effort}`, true);
+		}
+		if (!stillCurrent()) throw new Error("Continuation canceled.");
+		this.send(key, message, false, [], quota);
+	}
+
 	private readonly contexts = new Map<
 		string,
 		{ cwd: string; workspaceId?: string }
@@ -249,12 +287,18 @@ export class ClaudeSessionManager extends EventEmitter {
 	private turnNotifications = new ClaudeTurnNotifications(sessionEvents);
 
 	/** Put a line of our own explanation into the session's transcript. */
-	private notice(key: string, text: string, fatal = false): void {
+	private notice(
+		key: string,
+		text: string,
+		fatal = false,
+		cause?: LocalNoticeEvent["cause"],
+	): void {
 		const event: ClaudeStreamEvent = {
 			type: "local_notice",
 			id: `n-${key}-${this.seq++}`,
 			text,
 			...(fatal ? { fatal: true } : {}),
+			...(cause ? { cause } : {}),
 		};
 		if (!this.buffers.has(key)) this.buffers.set(key, []);
 		this.record(key, event);
@@ -445,7 +489,7 @@ export class ClaudeSessionManager extends EventEmitter {
 			// capture that ate the result must still leave the session idle.
 			if (event.type === "assistant" || event.type === "stream_event") {
 				this.busy.add(key);
-			} else if (event.type === "result") {
+			} else if (event.type === "result" && !event.parent_tool_use_id) {
 				this.busy.delete(key);
 			}
 
@@ -504,12 +548,14 @@ export class ClaudeSessionManager extends EventEmitter {
 					key,
 					`Claude exited with code ${info.code}.${this.stderrContext(key)}`,
 					true,
+					"process-exit",
 				);
 			}
 			// Keep the buffer: the pane should still show the finished transcript.
 		});
 		transport.on("error", (err: Error) => {
 			if (!isCurrent()) return;
+			this.busy.delete(key);
 			this.turnNotifications.clear(key);
 			sessionEvents.status(key, "error");
 			this.emit(`error:${key}`, err);
@@ -519,6 +565,7 @@ export class ClaudeSessionManager extends EventEmitter {
 				key,
 				`Couldn't start Claude: ${err.message}${this.stderrContext(key)}`,
 				true,
+				err instanceof ClaudeNotInstalledError ? "missing-cli" : undefined,
 			);
 			transport.dispose();
 			this.sessions.delete(key);
@@ -540,6 +587,7 @@ export class ClaudeSessionManager extends EventEmitter {
 	 * rather than replaying it as events, so nothing duplicates in the timeline.
 	 */
 	restart(key: string, opts: ClaudeSessionOptions): void {
+		this.manualContinuations.delete(key);
 		this.usageRecovery.cancel(key);
 		if (this.options.get(key)?.configDir !== opts.configDir)
 			this.usageRecovery.forget(key);
@@ -627,6 +675,7 @@ export class ClaudeSessionManager extends EventEmitter {
 		if (effort) this.efforts.set(key, effort);
 		if (effort && !silent) this.quietEfforts.get(key)?.manual(effort);
 		if (!silent) {
+			this.manualContinuations.delete(key);
 			if (usageContinuation) this.usageRecovery.clear(key);
 			else this.usageRecovery.forget(key);
 			sessionNames.firstPrompt({ provider: "claude", key }, text);
@@ -719,6 +768,7 @@ export class ClaudeSessionManager extends EventEmitter {
 	}
 
 	interrupt(key: string): void {
+		this.manualContinuations.delete(key);
 		computerUseService.dismissRequest(`claude:${key}`);
 		computerUseService.release(`claude:${key}`);
 		this.usageRecovery.cancel(key);
@@ -740,6 +790,7 @@ export class ClaudeSessionManager extends EventEmitter {
 
 	/** Terminate and forget the session for `key`, transcript included. */
 	stop(key: string): void {
+		this.manualContinuations.delete(key);
 		this.usageRecovery.forget(key);
 		this.options.delete(key);
 		this.efforts.delete(key);
@@ -835,6 +886,7 @@ export class ClaudeSessionManager extends EventEmitter {
 
 	/** Tear everything down (app shutdown). */
 	disposeAll(): void {
+		this.manualContinuations.clear();
 		this.usageRecovery.dispose();
 		this.options.clear();
 		this.efforts.clear();

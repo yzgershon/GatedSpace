@@ -30,11 +30,14 @@ const productName = pkg.productName;
 // Locally-built (developer) installers are cloud-mode and must NOT be confused
 // with the public local-only release, which shares the productName + version.
 // Set GATEDSPACE_PERSONAL=1 for a personal build and the installer gets a
-// "-personal" filename. CI never sets it, so public artifact names are unchanged.
+// "-personal" filename. Use one stable download name for public releases.
 const isPersonalBuild = process.env.GATEDSPACE_PERSONAL === "1";
-const winArtifactName = isPersonalBuild
-	? `${productName}-personal-${pkg.version}-\${arch}.\${ext}`
-	: `${productName}-${pkg.version}-\${arch}.\${ext}`;
+const winArtifactBase = isPersonalBuild
+	? `${productName}-personal-${pkg.version}`
+	: process.env.NEXT_PUBLIC_RELEASE_BUILD === "1"
+		? productName
+		: `${productName}-${pkg.version}`;
+const winArtifactName = `${winArtifactBase}-\${arch}.\${ext}`;
 const macIconPath = join(pkg.resources, "build/icons/icon.icns");
 const linuxIconPath = join(pkg.resources, "build/icons");
 const winIconPath = join(pkg.resources, "build/icons/icon.ico");

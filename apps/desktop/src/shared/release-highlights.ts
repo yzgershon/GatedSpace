@@ -321,6 +321,22 @@ export const RELEASE_HIGHLIGHTS = [
 			},
 		],
 	},
+	{
+		version: "1.18.72",
+		title: "Pick up a stopped Claude response",
+		changes: [
+			{
+				title: "Continue in the same conversation",
+				detail:
+					"After you stop a response, type a new direction or choose Continue session. Claude picks up with the same account, settings, and conversation history.",
+			},
+			{
+				title: "See what actually stopped",
+				detail:
+					"Conversation and Editor mark unfinished tools as interrupted. Usage limits show the reset controls, and sign-in and installation prompts appear when those actions are needed.",
+			},
+		],
+	},
 ] as const;
 
 function versionParts(version: string): number[] | null {

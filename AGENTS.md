@@ -94,6 +94,7 @@ desktop <version> <commit>` provisions one from a commit. Full upstream runbook:
 
 The user wants coding to continue while installers build. For future installer work:
 
+- Build the personal Windows installer for ARM64 and the public Windows installer for x64. The public release has a single x64 installer.
 - Finish the relevant checks and commit all completed changes for the requested task before starting the build. Stage explicit paths; preserve unrelated work and secrets.
 - Run the installer build in the background from that exact committed snapshot (an isolated checkout or a CI commit), so further edits in the working checkout cannot change the build. Do not race jobs that share build or release outputs; keep the standard release-directory policy above.
 - Continue independent coding while it builds. Later changes belong to the next build.

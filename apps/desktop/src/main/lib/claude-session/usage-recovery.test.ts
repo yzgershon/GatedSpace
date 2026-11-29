@@ -104,6 +104,56 @@ afterEach(() => {
 	heldElsewhere = false;
 });
 
+test("continuing an interrupted turn reuses its live transport and sends one request", async () => {
+	const { manager, transport, transports } = fixture();
+	manager.send("pane", "Check the change");
+	manager.interrupt("pane");
+	transport.emit("event", {
+		type: "result",
+		uuid: "stop",
+		is_error: true,
+		terminal_reason: "aborted_streaming",
+		result: "",
+	});
+	await manager.continueStoppedTurn("pane");
+	await expect(manager.continueStoppedTurn("pane")).rejects.toThrow(
+		"current turn",
+	);
+	expect(transports).toHaveLength(1);
+	expect(transport.sent).toHaveLength(2);
+	expect(transport.sent[1]).toStartWith("Continue from where you stopped.");
+	expect(manager.usageRecovery.get("pane")).toBeNull();
+});
+
+test("a manual continuation reconnects to the saved id and respects a newer user message", async () => {
+	const { manager, transport, transports } = fixture(true);
+	transport.isRunning = false;
+	transport.emit("exit", { code: 1, signal: null });
+	const pending = manager.continueStoppedTurn("pane");
+	await expect(manager.continueStoppedTurn("pane")).rejects.toThrow(
+		"already reconnecting",
+	);
+	const next = transports[1];
+	if (!next) throw new Error("Expected a reconnected transport");
+	expect(next.options.resumeSessionId).toBe("saved-conversation");
+	expect(next.options.configDir).toBe(transport.options.configDir);
+	expect(next.options.forkSession).toBe(false);
+	manager.send("pane", "My new direction");
+	next.ready();
+	await expect(pending).rejects.toThrow("canceled");
+	expect(next.sent).toEqual(["My new direction"]);
+});
+
+test("a real quota stop keeps its own manual and automatic controls", async () => {
+	const { manager, transport } = fixture();
+	transport.quota();
+	await expect(manager.continueStoppedTurn("pane")).rejects.toThrow(
+		"usage limit controls",
+	);
+	expect(manager.usageRecovery.get("pane")).toBeTruthy();
+	expect(transport.sent).toHaveLength(0);
+});
+
 test("restoring effort never appears as a reply, replay entry or completed prompt", () => {
 	const { manager, transport } = fixture();
 	manager.send("pane", "/effort xhigh", true);

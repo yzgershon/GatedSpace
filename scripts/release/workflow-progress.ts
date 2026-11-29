@@ -6,13 +6,10 @@ export function workflowProgress(
 		steps?: Array<{ status: string }>;
 	}>,
 ) {
-	// The release job appears only after both build jobs finish. Keep a stable
-	// denominator instead of jumping backwards when GitHub adds that job.
-	const builds = ["x64", "arm64"].map((arch) =>
-		jobs.find((job) => job.name?.includes(`Build - Windows (${arch})`)),
-	);
-	if (builds.some((job) => !job?.steps?.length)) return undefined;
-	const steps = builds.flatMap((job) => job?.steps ?? []);
+	const steps = jobs.find((job) =>
+		job.name?.includes("Build - Windows (x64)"),
+	)?.steps;
+	if (!steps?.length) return undefined;
 	const releaseDone = jobs.some(
 		(job) => job.name === "Create GitHub Release" && job.status === "completed",
 	);

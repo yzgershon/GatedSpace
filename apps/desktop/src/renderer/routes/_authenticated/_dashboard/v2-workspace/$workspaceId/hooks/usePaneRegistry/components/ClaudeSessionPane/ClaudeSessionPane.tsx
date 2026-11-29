@@ -241,6 +241,12 @@ function ClaudeSessionPaneInner({
 			paneCount={paneCount}
 			isActive={isActive}
 			onRestart={restart}
+			onContinue={() =>
+				electronTrpcClient.claudeSession.continueStoppedTurn.mutate({
+					key: paneId,
+				})
+			}
+			hasSavedSession={Boolean(resumeSessionId)}
 			restoring={restoring}
 		/>
 	);

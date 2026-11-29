@@ -3,6 +3,8 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { type ResolveOptions, resolveExecutable } from "./resolve-executable";
 
+export class ClaudeNotInstalledError extends Error {}
+
 /** Native sessions must bypass the interactive Git Bash wrappers. JSON argv
  * cannot survive cmd -> bash quoting, and neither shell owns this process. */
 export function resolveNativeClaude(
@@ -43,7 +45,7 @@ export function resolveNativeClaude(
 		pathDirs,
 	});
 	if (isWindows && bare && resolved.command === "claude") {
-		throw new Error(
+		throw new ClaudeNotInstalledError(
 			"Claude Code is not installed on this PC. Open agent setup to install Claude Code and connect your account.",
 		);
 	}

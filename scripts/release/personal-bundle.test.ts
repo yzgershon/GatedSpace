@@ -38,7 +38,7 @@ test("both conversation roots must fill their pane", () => {
 	const file = "dist/renderer/assets/style.css";
 	const sizing = "{ width: 100%; flex: 1 1 0%; }";
 	for (const otherRule of [
-		".toolbar .claude-conversation " + sizing,
+		`.toolbar .claude-conversation ${sizing}`,
 		".claude-conversation { min-width: 100%; flex: 1 1 0; }",
 	]) {
 		bundle.set(file, Buffer.from(`.codex-native ${sizing} ${otherRule}`));

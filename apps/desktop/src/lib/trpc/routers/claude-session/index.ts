@@ -39,6 +39,11 @@ const startInput = z.object({
 
 export const createClaudeSessionRouter = () => {
 	return router({
+		continueStoppedTurn: publicProcedure
+			.input(z.object({ key: z.string().min(1).max(200) }))
+			.mutation(({ input }) =>
+				claudeSessionManager.continueStoppedTurn(input.key),
+			),
 		continueAfterUsageLimit: publicProcedure
 			.input(z.object({ key: z.string().min(1).max(200) }))
 			.mutation(({ input }) =>

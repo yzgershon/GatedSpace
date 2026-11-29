@@ -14,10 +14,6 @@
  * Now it is: stop, pick an account here, type continue. The pane keeps its
  * identity the entire time; nothing is closed and nothing has to be found again.
  *
- * IT SITS NEXT TO "RESTART SESSION" BECAUSE THAT IS THE MOMENT IT IS WANTED.
- * A picker in the chrome would be a setting you go looking for; this is the
- * button under the reply that just got cut off.
- *
  * The usage bars are the point of the menu, not decoration. Choosing the
  * account to move onto used to be blind — the commonest way to waste the whole
  * gesture was landing on an account that was also nearly spent, and finding out
@@ -70,7 +66,7 @@ export function ResumeWithAccount({
 					className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs text-foreground transition-colors duration-100 hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 				>
 					<LuUserRoundCheck className="size-3.5 opacity-70" />
-					Resume with another account
+					Switch account
 				</button>
 			</PopoverTrigger>
 			<PopoverContent
@@ -78,7 +74,7 @@ export function ResumeWithAccount({
 				// than centred in the pane, so it opens where the eye already is.
 				align="start"
 				side="top"
-				className="w-[22rem] p-0"
+				className="w-[22rem] max-w-[calc(100vw-2rem)] p-0"
 			>
 				<div className="max-h-[22rem] overflow-y-auto">
 					<AccountSwapList

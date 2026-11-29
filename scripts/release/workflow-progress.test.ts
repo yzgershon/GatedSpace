@@ -14,17 +14,13 @@ test("counts real completed steps and reserves publication", () => {
 				name: "build / Build - Windows (x64)",
 				steps: [{ status: "completed" }, { status: "in_progress" }],
 			},
-			{
-				name: "build / Build - Windows (arm64)",
-				steps: [{ status: "completed" }],
-			},
 		]),
-	).toEqual({ completed: 2, total: 5, basis: "steps" });
+	).toEqual({ completed: 1, total: 4, basis: "steps" });
 	expect(workflowProgress([])).toBeUndefined();
 	expect(
 		workflowProgress([
 			{
-				name: "build / Build - Windows (x64)",
+				name: "unrelated job",
 				steps: [{ status: "completed" }],
 			},
 		]),
@@ -36,16 +32,12 @@ test("counts real completed steps and reserves publication", () => {
 				steps: [{ status: "completed" }],
 			},
 			{
-				name: "build / Build - Windows (arm64)",
-				steps: [{ status: "completed" }],
-			},
-			{
 				name: "Create GitHub Release",
 				status: "completed",
 				steps: [{ status: "completed" }, { status: "completed" }],
 			},
 		]),
-	).toEqual({ completed: 3, total: 4, basis: "steps" });
+	).toEqual({ completed: 2, total: 3, basis: "steps" });
 });
 test("never reports completion before a verified ready state", () => {
 	const job: BuildJob = {

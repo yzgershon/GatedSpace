@@ -12,7 +12,6 @@ on:
       - patches/**
       - vendored/**
       - packages/macos-process-metrics/**
-      - scripts/vendor-native-win-arm64.ts
       - scripts/release/desktop-build-cache.ts
       - scripts/release/prepare-native-deps.mjs
       - apps/desktop/native/flow-dictation/**
@@ -37,8 +36,6 @@ jobs:
         include:
           - arch: x64
             os: windows-2022
-          - arch: arm64
-            os: windows-11-arm
     defaults:
       run:
         shell: bash
@@ -60,7 +57,6 @@ jobs:
         env:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
-          bun scripts/vendor-native-win-arm64.ts
           bun run --cwd apps/desktop install:deps
       - name: Prepare verified offline dictation cache
         if: steps.cache.outputs.flow-hit != 'true'

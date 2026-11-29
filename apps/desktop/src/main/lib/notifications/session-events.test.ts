@@ -101,6 +101,20 @@ describe("authoritative session completion", () => {
 		claude.event("pane", result("r2"));
 		expect(notices).toHaveLength(1);
 	});
+	test("a provider-reported interruption leaves its pane idle without a failure or completion notice", () => {
+		const { sessions, notices, claude } = fixture();
+		claude.sent("pane", "first", "Work");
+		claude.event(
+			"pane",
+			result("aborted", {
+				is_error: true,
+				subtype: "error_during_execution",
+				terminal_reason: "aborted_streaming",
+			}),
+		);
+		expect(sessions.get("pane")?.status).toBe("idle");
+		expect(notices).toHaveLength(0);
+	});
 	test("interruptions, failures and late old-turn completions are never success", () => {
 		const { sessions, notices, claude } = fixture();
 		claude.sent("pane", "first", "Work");

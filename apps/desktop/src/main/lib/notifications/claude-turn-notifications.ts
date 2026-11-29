@@ -1,4 +1,5 @@
 import type { ClaudeStreamEvent } from "../../../shared/claude-session/events";
+import { isInterruptedResult } from "../../../shared/claude-session/interruption";
 import type { SessionEvents } from "./session-events";
 
 /** Counts actual submitted prompts, not assistant messages or tool/subagent stops. */
@@ -40,6 +41,10 @@ export class ClaudeTurnNotifications {
 		const turn = turns.shift();
 		if (!turn) return;
 		if (turns.length) return;
+		if (isInterruptedResult(event)) {
+			this.sessions.status(key, "idle");
+			return;
+		}
 		this.sessions.finish(
 			key,
 			turn,

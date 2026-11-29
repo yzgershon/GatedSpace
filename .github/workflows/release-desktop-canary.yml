@@ -88,33 +88,17 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      # Both arch manifests share filenames, so merge-multiple clobbers one —
-      # harmless, the merge step below overwrites with the real two-arch manifest.
-      - name: Download all artifacts
+      - name: Download x64 installer and update manifests
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: release-artifacts
-          pattern: desktop-canary-win-*
+          pattern: desktop-canary-win-x64-*
           merge-multiple: true
 
-      - name: Merge Windows auto-update manifests
-        uses: ./.github/actions/merge-win-manifests
-        with:
-          artifact-prefix: desktop-canary
-          manifest-name: canary.yml
-          extra-manifest-names: latest.yml
-
-      - name: Create canary-named copies for updater URLs
+      - name: Prepare the canary downloads
         run: |
           cd release-artifacts
-          for file in *.exe; do
-            if [[ -f "$file" ]]; then
-              # e.g. GatedSpace-Canary-1.14.1-canary.20260718-x64.exe -> x64
-              arch=$(echo "$file" | sed -E 's/.*-([^-]+)\.exe$/\1/')
-              cp "$file" "GatedSpace-Canary-${arch}.exe"
-              echo "Created canary copy: GatedSpace-Canary-${arch}.exe"
-            fi
-          done
+          if [[ -s canary.yml ]]; then cp canary.yml latest.yml; else cp latest.yml canary.yml; fi
 
       - name: List artifacts
         run: |

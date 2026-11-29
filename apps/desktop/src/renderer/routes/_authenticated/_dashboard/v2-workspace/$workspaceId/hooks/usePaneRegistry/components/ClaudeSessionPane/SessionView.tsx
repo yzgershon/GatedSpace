@@ -1,7 +1,6 @@
 import { ArrowDown } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePresetIcon } from "renderer/assets/app-icons/preset-icons";
-import { AgentSetup } from "renderer/components/AgentSetup/AgentSetup";
 import type { ClaudeAccount } from "renderer/components/ClaudeAccountSwap";
 import { SessionWelcome } from "renderer/components/SessionWelcome";
 import { ClaudeUsageRecovery } from "renderer/components/UsageRecoveryPanel/components/ClaudeUsageRecovery";
@@ -10,7 +9,7 @@ import { useClaudeLayout } from "renderer/stores/claude-layout";
 import { claudeTaskChanges } from "shared/claude-session/changes";
 import type { UserImagePayload } from "shared/claude-session/events";
 import type { SessionTimeline } from "shared/claude-session/timeline";
-import { ResumeWithAccount } from "./ResumeWithAccount";
+import { ClaudeTurnRecoveryPanel } from "./components/ClaudeTurnRecoveryPanel";
 import { SessionAccountChip } from "./SessionAccountChip";
 import {
 	type EffortLevel,
@@ -50,6 +49,8 @@ interface SessionViewProps {
 	paneCount?: number;
 	isActive?: boolean;
 	onRestart?: () => void;
+	onContinue?: () => Promise<void>;
+	hasSavedSession?: boolean;
 	/**
 	 * The stored transcript is still loading. Distinguishes a resumed session
 	 * that hasn't painted yet from a genuinely new one, so the openers below
@@ -144,6 +145,8 @@ export function SessionView({
 	accountConfigDir,
 	draftKey,
 	onRestart,
+	onContinue,
+	hasSavedSession = false,
 	restoring = false,
 }: SessionViewProps) {
 	const claudeIcon = usePresetIcon("claude");
@@ -159,6 +162,8 @@ export function SessionView({
 	// hundred messages in it is actively wrong, not just premature.
 	const isEmpty =
 		!restoring &&
+		!timeline.turnRecovery &&
+		!timeline.usageRecovery &&
 		timeline.items.length === 0 &&
 		!timeline.permissions?.length &&
 		timeline.status !== "streaming";
@@ -267,42 +272,6 @@ export function SessionView({
 								requests={timeline.permissions ?? []}
 							/>
 						)}
-						{timeline.status === "error" &&
-						!timeline.usageRecovery &&
-						onRestart ? (
-							// A dead session isn't a dead pane: the conversation is still on disk,
-							// so offer the way back rather than making the user close the tab.
-							// It sits at the END of the conversation, where the session stopped,
-							// instead of in chrome that would compete with the composer.
-							//
-							// TWO WAYS BACK, because stopping has two reasons. Usually the
-							// session died and you want it again; often — the whole reason
-							// `/swap` exists — you stopped it BECAUSE the account ran low, and
-							// what you want is the same conversation on a different one. That
-							// second case used to mean closing the tab and finding the session
-							// again in the recent list, so it is offered here rather than left
-							// as a slash command you have to know about.
-							<div className="flex flex-wrap items-center gap-2 px-4 pb-2">
-								<AgentSetup agent="claude" compact onReady={onRestart} />
-								<button
-									type="button"
-									onClick={onRestart}
-									className="rounded-md border border-border px-2 py-1 text-xs text-foreground transition-colors duration-100 hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-								>
-									Restart session
-								</button>
-								{onSwapAccount ? (
-									<ResumeWithAccount
-										pinnedAccountId={pinnedAccountId}
-										runningConfigDir={accountConfigDir}
-										onPick={onSwapAccount}
-									/>
-								) : null}
-								<span className="text-xs text-muted-foreground/70">
-									Picks the conversation back up where it stopped.
-								</span>
-							</div>
-						) : null}
 					</div>
 				</section>
 				{conversation && showJump && (
@@ -328,6 +297,21 @@ export function SessionView({
 				<ClaudeUsageRecovery
 					paneId={draftKey}
 					recovery={timeline.usageRecovery}
+				/>
+			)}
+			{draftKey && !timeline.usageRecovery && timeline.turnRecovery && (
+				<ClaudeTurnRecoveryPanel
+					key={timeline.turnRecovery.itemId}
+					recovery={timeline.turnRecovery}
+					onContinue={
+						timeline.header?.sessionId || hasSavedSession
+							? onContinue
+							: undefined
+					}
+					onReconnect={onRestart}
+					onSwapAccount={onSwapAccount}
+					pinnedAccountId={pinnedAccountId}
+					accountConfigDir={accountConfigDir}
 				/>
 			)}
 			<SessionComposer

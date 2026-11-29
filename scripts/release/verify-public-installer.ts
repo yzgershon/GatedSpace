@@ -36,7 +36,21 @@ const builderRequire = createRequire(
 const dependencies = createRequire(builderRequire.resolve("app-builder-lib"));
 const seven = (dependencies("7zip-bin") as { path7za: string }).path7za;
 const directory = resolve(values.directory);
-const name = `GatedSpace-${version}-${arch}.exe`;
+const yaml = dependencies("js-yaml") as {
+	load: (input: string) => {
+		version: string;
+		files: { url: string; sha512: string; size: number }[];
+	};
+};
+const manifest = yaml.load(readFileSync(join(directory, "latest.yml"), "utf8"));
+assert.equal(manifest.version, version);
+const stableName = `GatedSpace-${arch}.exe`;
+const versionedName = `GatedSpace-${version}-${arch}.exe`;
+const asset = manifest.files.find(
+	(file) => file.url === stableName || file.url === versionedName,
+);
+assert.ok(asset, `The update feed has no Windows ${arch} installer`);
+const name = asset.url;
 const installer = join(directory, name);
 const inspection = join(directory, `inspect-${arch}-${Date.now()}`);
 mkdirSync(inspection, { recursive: true });
@@ -173,32 +187,29 @@ async function hash(
 	for await (const chunk of createReadStream(file)) digest.update(chunk);
 	return digest.digest(encoding);
 }
-const yaml = dependencies("js-yaml") as {
-	load: (input: string) => {
-		version: string;
-		files: { url: string; sha512: string; size: number }[];
-	};
-};
-const manifest = yaml.load(readFileSync(join(directory, "latest.yml"), "utf8"));
-assert.equal(manifest.version, version);
-for (const cpu of ["x64", "arm64"])
-	assert.ok(
-		manifest.files.some(
-			(file) => file.url === `GatedSpace-${version}-${cpu}.exe`,
-		),
-	);
-const asset = manifest.files.find((file) => file.url === name);
 const sha256 = await hash(installer),
 	sha512 = await hash(installer, "sha512", "base64"),
 	size = statSync(installer).size;
-assert.equal(asset?.size, size);
-assert.equal(asset?.sha512, sha512);
+assert.equal(asset.size, size);
+assert.equal(asset.sha512, sha512);
 const metadata = JSON.parse(readFileSync(values.metadata, "utf8")) as {
 	tag_name: string;
 	assets: { name: string; digest: string; size: number }[];
 };
 assert.equal(metadata.tag_name, `desktop-v${version}`);
-for (const file of [name, `GatedSpace-${arch}.exe`]) {
+if (name === stableName) {
+	assert.deepEqual(
+		manifest.files.map((file) => file.url),
+		[name],
+	);
+	assert.deepEqual(
+		metadata.assets
+			.filter((file) => file.name.endsWith(".exe"))
+			.map((file) => file.name),
+		[name],
+	);
+}
+for (const file of new Set([name, stableName])) {
 	const remote = metadata.assets.find((asset) => asset.name === file);
 	assert.equal(remote?.digest, `sha256:${sha256}`);
 	assert.equal(remote?.size, size);
