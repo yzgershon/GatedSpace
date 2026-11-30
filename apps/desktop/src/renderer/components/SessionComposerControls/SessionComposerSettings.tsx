@@ -1,5 +1,12 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@superset/ui/popover";
 import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@superset/ui/select";
+import {
 	Brain,
 	Check,
 	ChevronDown,
@@ -11,10 +18,12 @@ import {
 	Zap,
 } from "lucide-react";
 import { useId } from "react";
+import { usePresetIcon } from "renderer/assets/app-icons/preset-icons";
 import {
 	effortLabel,
 	SessionEffortSlider,
 } from "renderer/components/SessionEffortControl";
+import { sessionModelOptions } from "./model-labels";
 import "./session-composer.css";
 
 export interface ComposerMode {
@@ -30,14 +39,17 @@ export function SessionComposerSettings({
 	models,
 	onModelChange,
 	onModelMenuOpenChange,
-	mode,
-	modes,
+	mode = "",
+	modes = [],
 	onModeChange,
 	effort,
 	efforts,
+	effortNames,
+	deferEffortChange,
+	showEffortReset,
 	effortUnavailableReason,
 	onEffortChange,
-	fast,
+	fast = false,
 	fastError,
 	onFastChange,
 	disabled = false,
@@ -48,14 +60,17 @@ export function SessionComposerSettings({
 	models: { id: string; name: string }[];
 	onModelChange?: (value: string) => void;
 	onModelMenuOpenChange?: (open: boolean) => void;
-	mode: string;
-	modes: ComposerMode[];
-	onModeChange: (value: string) => void;
+	mode?: string;
+	modes?: ComposerMode[];
+	onModeChange?: (value: string) => void;
 	effort: string;
 	efforts: readonly string[];
+	effortNames?: Record<string, string>;
+	deferEffortChange?: boolean;
+	showEffortReset?: boolean;
 	effortUnavailableReason?: string;
 	onEffortChange: (value: string) => void;
-	fast: boolean;
+	fast?: boolean;
 	fastError?: string;
 	onFastChange?: (value: boolean) => void;
 	disabled?: boolean;
@@ -63,7 +78,15 @@ export function SessionComposerSettings({
 	section?: "all" | "model" | "permissions";
 }) {
 	const id = useId();
-	const name = models.find((m) => m.id === model)?.name || model || provider;
+	const icon = usePresetIcon(provider.toLowerCase());
+	const choices = sessionModelOptions(
+		model && !models.some((entry) => entry.id === model)
+			? [{ id: model, name: model }, ...models]
+			: models,
+	);
+	const selected = choices.find((entry) => entry.id === model);
+	const name = selected?.label || provider;
+	const effortName = effortNames?.[effort] ?? effortLabel(effort);
 	const modeName = modes.find((m) => m.id === mode)?.label ?? mode;
 	const iconLayout = section !== "all";
 	return (
@@ -87,8 +110,14 @@ export function SessionComposerSettings({
 					}
 					title={
 						section === "model"
-							? `${name} · ${effortLabel(effort)} · ${fast ? "Fast on" : "Standard speed"}`
-							: `${modeName} · ${fast ? "Fast on" : "Standard speed"}`
+							? [
+									name,
+									effortName,
+									onFastChange && (fast ? "Fast on" : "Standard speed"),
+								]
+									.filter(Boolean)
+									.join(" · ")
+							: modeName
 					}
 				>
 					{section === "model" ? (
@@ -120,31 +149,46 @@ export function SessionComposerSettings({
 							: `${provider} model and mode`
 				}
 			>
-				{section !== "permissions" && (
+				{section !== "permissions" && (choices.length > 0 || onModelChange) && (
 					<div className="session-model-row">
 						<label htmlFor={`${id}-model`}>Model</label>
-						<div className="session-model-select">
-							<select
+						<Select
+							value={selected ? `model:${selected.id}` : ""}
+							disabled={disabled || !onModelChange || !choices.length}
+							onValueChange={(key) =>
+								onModelChange?.(key.slice("model:".length))
+							}
+						>
+							<SelectTrigger
 								id={`${id}-model`}
+								className="session-model-picker"
+								size="sm"
 								aria-label={`${provider} model`}
-								value={model}
-								disabled={disabled || !onModelChange}
-								onChange={(e) => onModelChange?.(e.target.value)}
 							>
-								{!models.some((m) => m.id === model) && (
-									<option value={model}>{name}</option>
-								)}
-								{models.map((m) => (
-									<option key={m.id} value={m.id}>
-										{m.name}
-									</option>
+								{icon && <img alt="" src={icon} />}
+								<SelectValue placeholder="Choose model" />
+							</SelectTrigger>
+							<SelectContent
+								className="session-model-menu"
+								side="top"
+								align="end"
+								collisionPadding={8}
+							>
+								{choices.map((choice) => (
+									<SelectItem
+										key={choice.id}
+										value={`model:${choice.id}`}
+										textValue={choice.label}
+										title={choice.id}
+									>
+										{choice.label}
+									</SelectItem>
 								))}
-							</select>
-							<ChevronDown size={12} aria-hidden="true" />
-						</div>
+							</SelectContent>
+						</Select>
 					</div>
 				)}
-				{section !== "model" && (
+				{section !== "model" && modes.length > 0 && (
 					<div
 						className="session-mode-list"
 						role="radiogroup"
@@ -164,8 +208,8 @@ export function SessionComposerSettings({
 										name={`${id}-mode`}
 										value={m.id}
 										checked={mode === m.id}
-										disabled={disabled}
-										onChange={() => onModeChange(m.id)}
+										disabled={disabled || !onModeChange}
+										onChange={() => onModeChange?.(m.id)}
 									/>
 									<Icon size={16} />
 									<span>
@@ -182,39 +226,43 @@ export function SessionComposerSettings({
 						})}
 					</div>
 				)}
-				{section !== "permissions" && (
-					<div className="session-settings-effort">
-						{effortUnavailableReason ? (
-							<output className="block text-sm text-muted-foreground select-text cursor-text">
-								{effortUnavailableReason}
-							</output>
-						) : (
-							<SessionEffortSlider
-								value={effort}
-								options={efforts}
-								onChange={onEffortChange}
-								model={name}
-								compact
-								fast={fast}
-								fastUsage={
-									provider === "Claude"
-										? "Fast uses paid credits on Max"
-										: undefined
-								}
-								onFastChange={onFastChange}
-								disabled={disabled}
-							/>
-						)}
-						{fastError && (
-							<p
-								role="alert"
-								className="mt-2 select-text cursor-text text-xs text-destructive"
-							>
-								{fastError}
-							</p>
-						)}
-					</div>
-				)}
+				{section !== "permissions" &&
+					(efforts.length > 0 || effortUnavailableReason || fastError) && (
+						<div className="session-settings-effort">
+							{effortUnavailableReason ? (
+								<output className="block text-sm text-muted-foreground select-text cursor-text">
+									{effortUnavailableReason}
+								</output>
+							) : (
+								<SessionEffortSlider
+									value={effort}
+									options={efforts}
+									labels={effortNames}
+									showReset={showEffortReset}
+									deferChange={deferEffortChange}
+									onChange={onEffortChange}
+									model={name}
+									compact
+									fast={fast}
+									fastUsage={
+										provider === "Claude"
+											? "Fast uses paid credits on Max"
+											: undefined
+									}
+									onFastChange={onFastChange}
+									disabled={disabled}
+								/>
+							)}
+							{fastError && (
+								<p
+									role="alert"
+									className="mt-2 select-text cursor-text text-xs text-destructive"
+								>
+									{fastError}
+								</p>
+							)}
+						</div>
+					)}
 			</PopoverContent>
 		</Popover>
 	);

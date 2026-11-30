@@ -1,6 +1,5 @@
 import { toast } from "@superset/ui/sonner";
 import { Pin } from "lucide-react";
-import { useNativeSessionStates } from "renderer/hooks/useNativeSessionStates/useNativeSessionStates";
 import { focusExistingSession } from "renderer/stores/workspace-creates/focusExistingSession";
 import { useWorkspaceRecency } from "renderer/stores/workspace-recency";
 import { sortWorkspaceProjects } from "./utils/workspaceRecency";
@@ -343,7 +342,6 @@ export function DashboardSidebar({
 
 	const workspaceShortcutLabels = useDashboardSidebarShortcuts(orderedGroups);
 	const [workspaceQuery, setWorkspaceQuery] = useState("");
-	const [activeOnly, setActiveOnly] = useState(false);
 	const [favorites, setFavorites] = useState<string[]>(() => {
 		try {
 			const saved: unknown = JSON.parse(
@@ -356,12 +354,7 @@ export function DashboardSidebar({
 			return [];
 		}
 	});
-	const nativeStates = useNativeSessionStates();
-	const activeIds = new Set(
-		nativeStates
-			.filter((s) => s.status === "working" || s.status === "attention")
-			.map((s) => s.workspaceId),
-	);
+	const query = workspaceQuery.trim().toLowerCase();
 	const visibleGroups = sortWorkspaceProjects(
 		orderedGroups,
 		openedAt,
@@ -369,14 +362,10 @@ export function DashboardSidebar({
 		favorites,
 	)
 		.map((project) => {
-			const query = workspaceQuery.trim().toLowerCase();
 			const projectMatches = project.name.toLowerCase().includes(query);
 			const matches = (workspace: DashboardSidebarWorkspace) =>
-				(!activeOnly || activeIds.has(workspace.id)) &&
-				(projectMatches ||
-					`${workspace.name} ${workspace.branch}`
-						.toLowerCase()
-						.includes(query));
+				projectMatches ||
+				`${workspace.name} ${workspace.branch}`.toLowerCase().includes(query);
 			const children = project.children.flatMap<DashboardSidebarProjectChild>(
 				(child) => {
 					if (child.type === "workspace")
@@ -389,9 +378,7 @@ export function DashboardSidebar({
 			);
 			return { ...project, children };
 		})
-		.filter(
-			(project) => project.children.length || (!workspaceQuery && !activeOnly),
-		);
+		.filter((project) => project.children.length || !query);
 	const toggleFavorite = (id: string) =>
 		setFavorites((previous) => {
 			const next = previous.includes(id)
@@ -599,9 +586,6 @@ export function DashboardSidebar({
 												<DashboardSidebarWorkspaceFilters
 													query={workspaceQuery}
 													onQueryChange={setWorkspaceQuery}
-													projectCount={visibleGroups.length}
-													activeOnly={activeOnly}
-													onActiveOnlyChange={setActiveOnly}
 												/>
 												<div className="collection-list">
 													{visibleGroups.length === 0 &&

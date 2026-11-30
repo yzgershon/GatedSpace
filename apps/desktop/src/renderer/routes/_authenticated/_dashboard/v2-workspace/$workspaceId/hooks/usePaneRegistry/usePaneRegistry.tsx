@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useCallback, useMemo } from "react";
 import { LuClipboard, LuClipboardCopy, LuEraser, LuPlus } from "react-icons/lu";
+import { SiOllama } from "react-icons/si";
 import { CodexAccount } from "renderer/components/CodexSession/components/CodexAccount/CodexAccount";
 import { CodexContext } from "renderer/components/CodexSession/components/CodexContext/CodexContext";
 import { disposeGeminiSession } from "renderer/components/GeminiSession";
@@ -28,6 +29,10 @@ import {
 import { LiveCodeButton } from "renderer/components/LiveCode/LiveCodeButton";
 import { LiveCodeLayout } from "renderer/components/LiveCode/LiveCodeLayout";
 import { forgetLiveCode } from "renderer/components/LiveCode/live-code-state";
+import {
+	disposeOllamaPane,
+	OllamaSession,
+} from "renderer/components/OllamaSession/OllamaSession";
 import { useHotkeyDisplay } from "renderer/hotkeys";
 import { agentAccent } from "renderer/lib/agent-accent";
 import {
@@ -57,6 +62,7 @@ import type {
 	CommentPaneData,
 	DevtoolsPaneData,
 	FilePaneData,
+	OllamaPaneData,
 	PaneViewerData,
 	SessionPaneData,
 	TerminalPaneData,
@@ -350,6 +356,29 @@ export function usePaneRegistry({
 						/>
 					);
 				},
+			},
+			ollama: {
+				getIcon: (ctx) => (
+					<span className="flex items-center gap-1.5">
+						<SessionStatusDot paneId={ctx.pane.id} />
+						<SiOllama className="size-4" title="Ollama" />
+					</span>
+				),
+				getTabIcon: () => <SiOllama className="size-4" title="Ollama" />,
+				getTitle: (pane) => (pane.data as OllamaPaneData).title ?? "Ollama",
+				renderPane: (ctx) => (
+					<OllamaSession
+						key={ctx.pane.id}
+						paneId={ctx.pane.id}
+						data={ctx.pane.data as OllamaPaneData}
+						onUpdate={(patch) => {
+							const current = store.getState().getPane(ctx.pane.id)?.pane;
+							if (current?.kind === "ollama")
+								ctx.actions.updateData({ ...current.data, ...patch });
+						}}
+					/>
+				),
+				onAfterClose: (pane) => disposeOllamaPane(pane.id),
 			},
 			"claude-sessions": {
 				getIcon: () => <History className="size-3.5" />,

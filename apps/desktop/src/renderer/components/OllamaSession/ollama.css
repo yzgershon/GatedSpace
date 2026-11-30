@@ -1,0 +1,234 @@
+.ollama-dark-surface {
+	color-scheme: dark;
+	color: var(--foreground);
+}
+.ollama-conversation.ollama-dark-surface {
+	background: var(--background);
+}
+.ollama-welcome {
+	display: grid;
+	gap: 8px;
+	justify-items: center;
+	margin: auto;
+	padding: 24px;
+	text-align: center;
+}
+.ollama-welcome > svg {
+	color: var(--muted-foreground);
+}
+.ollama-welcome h2 {
+	font-size: 20px;
+	font-weight: 600;
+	letter-spacing: -0.02em;
+}
+.ollama-welcome p,
+.ollama-working {
+	color: var(--muted-foreground);
+	font-size: 13px;
+}
+.ollama-working {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-block: 8px;
+}
+.ollama-connection,
+.ollama-download,
+.ollama-library-nav,
+.ollama-picker-trigger,
+.ollama-primary,
+.ollama-model-list button,
+.ollama-link {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.ollama-connection {
+	flex-wrap: wrap;
+	margin: 0 2px 8px;
+	font-size: 13px;
+	color: var(--muted-foreground);
+}
+.ollama-connection button,
+.ollama-connection a {
+	color: var(--foreground);
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	text-decoration: underline;
+}
+.ollama-error {
+	font-size: 13px;
+	color: var(--destructive);
+	margin: 0 2px 8px;
+}
+.ollama-picker-trigger {
+	min-width: 0;
+	max-width: min(60%, 20rem);
+	padding: 4px 8px;
+	border-radius: 8px;
+	font-size: 12px;
+	color: var(--muted-foreground);
+}
+.ollama-picker-trigger span,
+.ollama-download strong,
+.ollama-model-list strong {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ollama-picker-trigger svg,
+.ollama-model-list svg {
+	flex-shrink: 0;
+}
+.ollama-picker-trigger:hover,
+.ollama-icon:hover,
+.ollama-model-list button:hover {
+	background: var(--accent);
+	color: var(--foreground);
+}
+.ollama-model-dialog {
+	width: min(420px, calc(100vw - 24px));
+	max-height: min(85dvh, 640px);
+	overflow: auto;
+	gap: 16px;
+}
+.ollama-library-nav {
+	justify-content: space-between;
+}
+.ollama-segments {
+	display: inline-flex;
+	padding: 3px;
+	border-radius: 9px;
+	background: var(--muted);
+	gap: 2px;
+}
+.ollama-segments button,
+.ollama-sizes button,
+.ollama-icon {
+	padding: 5px 10px;
+	border-radius: 6px;
+	font-size: 13px;
+	color: var(--muted-foreground);
+}
+.ollama-segments [aria-pressed="true"] {
+	color: var(--foreground);
+	background: var(--background);
+	box-shadow: 0 1px 3px #0002;
+}
+.ollama-model-list {
+	display: grid;
+	gap: 4px;
+	max-height: 40dvh;
+	overflow: auto;
+}
+.ollama-model-list button {
+	width: 100%;
+	text-align: left;
+	min-width: 0;
+	padding: 10px 12px;
+	border: 1px solid transparent;
+	border-radius: 9px;
+}
+.ollama-model-list [aria-pressed="true"] {
+	background: var(--accent);
+	border-color: var(--border);
+}
+.ollama-model-list button span,
+.ollama-download > div {
+	flex: 1;
+	min-width: 0;
+}
+.ollama-model-dialog strong,
+.ollama-model-dialog small {
+	display: block;
+}
+.ollama-model-dialog strong {
+	font-size: 14px;
+	font-weight: 550;
+}
+.ollama-model-dialog small,
+.ollama-model-dialog p,
+.ollama-link {
+	font-size: 12px;
+	color: var(--muted-foreground);
+}
+.ollama-library-form {
+	display: grid;
+	gap: 8px;
+}
+.ollama-library-form label,
+.ollama-library-form legend {
+	font-size: 13px;
+	font-weight: 550;
+}
+.ollama-library-form input {
+	background: var(--background);
+	color: var(--foreground);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	min-width: 0;
+	width: 100%;
+	height: 36px;
+	padding: 0 9px;
+}
+.ollama-library-form fieldset {
+	margin-block: 5px;
+}
+.ollama-sizes {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	margin-top: 6px;
+}
+.ollama-sizes button {
+	border: 1px solid var(--border);
+	font-variant-numeric: tabular-nums;
+}
+.ollama-sizes [aria-pressed="true"] {
+	border-color: var(--primary);
+	color: var(--foreground);
+	background: var(--accent);
+}
+.ollama-link {
+	width: fit-content;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.ollama-primary {
+	justify-content: center;
+	border-radius: 8px;
+	background: var(--primary);
+	color: var(--primary-foreground);
+	padding: 8px 12px;
+	font-size: 13px;
+	margin-top: 4px;
+	overflow-wrap: anywhere;
+}
+.ollama-model-dialog button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.ollama-model-dialog :is(button, input, a):focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+.ollama-download {
+	border-top: 1px solid var(--border);
+	padding-top: 8px;
+	min-width: 0;
+}
+.ollama-download button {
+	font-size: 12px;
+	text-decoration: underline;
+}
+
+.ollama-model-use {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	justify-content: center;
+	font-size: 13px;
+	color: var(--foreground);
+	padding: 6px;
+}

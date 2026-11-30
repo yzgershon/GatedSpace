@@ -38,7 +38,6 @@ function Preview() {
 	const [workspaceOpen, setWorkspaceOpen] = useState(true);
 	const [workspacePinned, setWorkspacePinned] = useState(false);
 	const [workspaceQuery, setWorkspaceQuery] = useState("");
-	const [workspaceActiveOnly, setWorkspaceActiveOnly] = useState(false);
 	const [opened, setOpened] = useState("");
 	const queue = useMessageQueue(provider);
 	const editor = useQueuedMessageEdit({
@@ -91,41 +90,42 @@ function Preview() {
 						<DashboardSidebarWorkspaceFilters
 							query={workspaceQuery}
 							onQueryChange={setWorkspaceQuery}
-							projectCount={workspaceQuery ? 0 : 1}
-							activeOnly={workspaceActiveOnly}
-							onActiveOnlyChange={setWorkspaceActiveOnly}
 						/>
-						<div className="workspace-collection">
-							<button
-								type="button"
-								className="workspace-collection-pin"
-								aria-label="Pin project"
-								aria-pressed={workspacePinned}
-								onClick={() => setWorkspacePinned(!workspacePinned)}
-							>
-								⌖
-							</button>
-							<DashboardSidebarProjectRow
-								projectName="GatedSpace"
-								iconUrl={null}
-								totalWorkspaceCount={2}
-								isCollapsed={!workspaceOpen}
-								isRenaming={false}
-								renameValue=""
-								onRenameValueChange={() => {}}
-								onSubmitRename={() => {}}
-								onCancelRename={() => {}}
-								onStartRename={() => {}}
-								onToggleCollapse={() => setWorkspaceOpen(!workspaceOpen)}
-								onNewWorkspace={() => setOpened("New workspace")}
-							/>
-							{workspaceOpen && (
-								<div className="check-branches">
-									⌘ local
-									<br />└ windows-port
-								</div>
-							)}
-						</div>
+						{"gatedspace local windows-port".includes(
+							workspaceQuery.trim().toLowerCase(),
+						) && (
+							<div className="workspace-collection">
+								<button
+									type="button"
+									className="workspace-collection-pin"
+									aria-label="Pin project"
+									aria-pressed={workspacePinned}
+									onClick={() => setWorkspacePinned(!workspacePinned)}
+								>
+									⌖
+								</button>
+								<DashboardSidebarProjectRow
+									projectName="GatedSpace"
+									iconUrl={null}
+									totalWorkspaceCount={2}
+									isCollapsed={!workspaceOpen}
+									isRenaming={false}
+									renameValue=""
+									onRenameValueChange={() => {}}
+									onSubmitRename={() => {}}
+									onCancelRename={() => {}}
+									onStartRename={() => {}}
+									onToggleCollapse={() => setWorkspaceOpen(!workspaceOpen)}
+									onNewWorkspace={() => setOpened("New workspace")}
+								/>
+								{workspaceOpen && (
+									<div className="check-branches">
+										⌘ local
+										<br />└ windows-port
+									</div>
+								)}
+							</div>
+						)}
 					</div>
 					<div className="check-provider">
 						<button type="button" onClick={() => setProvider("codex")}>

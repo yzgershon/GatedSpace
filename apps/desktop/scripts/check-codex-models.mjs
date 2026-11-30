@@ -89,6 +89,10 @@ try {
 		name: "Codex model",
 		exact: true,
 	});
+	const choose = async (name) => {
+		await picker.click();
+		await page.getByRole("option", { name, exact: true }).click();
+	};
 	const slider = page.getByRole("slider", { name: "Reasoning effort" });
 	await page.goto(`${origin}/?missing`);
 	await open();
@@ -103,7 +107,7 @@ try {
 		"Unavailable model explains recovery without a fake lowest-effort slider or account setup",
 	);
 	await page.screenshot({ path: resolve(output, "unavailable-model.png") });
-	await picker.selectOption("gpt-6-astra");
+	await choose("Astra 6");
 	assert.equal(await slider.inputValue(), "3");
 	assert.equal(await slider.getAttribute("aria-valuetext"), "Extra High");
 	await slider.fill("2");
@@ -117,17 +121,16 @@ try {
 	await page.evaluate(() => window.codexModelsFixture.update());
 	const before = await page.evaluate(() => window.codexModelsFixture.queries());
 	await open();
-	await page.waitForFunction(
-		() => !!document.querySelector('option[value="gpt-6.2-astra"]'),
-	);
+	await picker.click();
+	await page.getByRole("option", { name: "Astra 6.2", exact: true }).waitFor();
 	assert.ok(
 		(await page.evaluate(() => window.codexModelsFixture.queries())) > before,
 	);
-	await picker.selectOption("gpt-6.2-astra");
+	await page.getByRole("option", { name: "Astra 6.2", exact: true }).click();
 	assert.equal(await slider.inputValue(), "2");
 	assert.equal(await slider.getAttribute("aria-valuetext"), "High");
 	assert.equal(await slider.getAttribute("max"), "5");
-	await picker.selectOption("gpt-6.2-sol");
+	await choose("Sol 6.2");
 	assert.equal(await slider.getAttribute("aria-valuetext"), "High");
 	checks.push(
 		"Opening the picker discovers new Astra/Sol models and preserves High across models",
@@ -138,7 +141,7 @@ try {
 	await page.reload();
 	await open();
 	await picker.waitFor();
-	assert.equal(await picker.inputValue(), "gpt-6.2-sol");
+	assert.equal(await picker.innerText(), "Sol 6.2");
 	assert.equal(await slider.getAttribute("aria-valuetext"), "High");
 	assert.equal(
 		await page

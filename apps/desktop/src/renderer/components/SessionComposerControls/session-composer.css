@@ -287,25 +287,60 @@
 	font-size: 10px;
 	color: var(--muted-foreground);
 }
-.session-model-select {
-	position: relative;
-	display: flex;
-	align-items: center;
+.session-model-row:only-child {
+	border-bottom: 0;
+	padding-bottom: 9px;
 }
-.session-model-select > svg {
-	position: absolute;
-	right: 6px;
-	pointer-events: none;
-	color: var(--muted-foreground);
-}
-.session-model-select select {
-	appearance: none;
-	background: transparent;
-	font-size: 12px;
-	padding: 4px 24px 4px 8px;
-	border-radius: 6px;
-	cursor: pointer;
+.session-model-row .session-model-picker {
+	min-width: 0;
+	max-width: 80%;
+	height: 32px;
+	padding: 0 9px;
+	gap: 7px;
+	border: 1px solid var(--border);
+	border-radius: 9px;
+	background: color-mix(in srgb, var(--foreground) 4%, var(--popover));
 	color: var(--foreground);
+	font-size: 12px;
+	font-weight: 500;
+}
+.session-model-picker img {
+	width: 16px;
+	height: 16px;
+	flex: none;
+	object-fit: contain;
+}
+.session-model-picker [data-slot="select-value"] {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.session-model-picker:is(:enabled:hover, [data-state="open"]) {
+	border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+}
+.session-model-menu {
+	min-width: min(168px, calc(100vw - 16px));
+	max-width: min(290px, calc(100vw - 16px));
+	max-height: min(320px, var(--radix-select-content-available-height));
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--popover);
+	color: var(--popover-foreground);
+	box-shadow: 0 8px 24px #10111b40;
+}
+.session-model-menu [role="option"] {
+	min-height: 30px;
+	border-radius: 7px;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+.session-model-menu [role="option"][data-state="checked"] {
+	color: var(--primary);
+	background: color-mix(in srgb, var(--primary) 10%, var(--popover));
+}
+.session-model-menu [role="option"][data-highlighted] {
+	background: var(--accent);
+	color: var(--accent-foreground);
 }
 .session-mode-list {
 	display: grid;
@@ -395,13 +430,6 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
-.session-model-select select {
-	max-width: 204px;
-}
-.session-model-select option {
-	background: var(--popover);
-	color: var(--popover-foreground);
-}
 .session-input textarea {
 	user-select: text;
 	caret-color: var(--foreground);
@@ -420,7 +448,7 @@
 	pointer-events: none;
 }
 .session-composer button:focus-visible,
-.session-settings select:focus-visible {
+.session-settings button:focus-visible {
 	outline: 2px solid var(--ring);
 	outline-offset: 2px;
 }

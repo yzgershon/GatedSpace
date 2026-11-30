@@ -30,53 +30,63 @@ export const createAgentAccountsRouter = () =>
 			.query(async ({ input }) => {
 				const profile = codexProfiles.get(input.id);
 				const ready = existsSync(join(profile.home, "auth.json"));
-				return {
-					id: profile.id,
-					label: profile.label,
-					ready,
-					...(ready
-						? await codexUsage.get(profile.id, input.model, input.force)
+				const [label, usage] = await Promise.all([
+					codexSessionManager.profileLabel(profile),
+					ready
+						? codexUsage.get(profile.id, input.model, input.force)
 						: {
 								limits: null,
 								updatedAt: null,
 								error: "Sign in to see this account's usage.",
-							}),
+							},
+				]);
+				return {
+					id: profile.id,
+					label,
+					ready,
+					...usage,
 				};
 			}),
-		list: publicProcedure.input(z.object({ provider })).query(({ input }) => {
-			if (input.provider === "claude") {
-				const state = getClaudeProfile();
+		list: publicProcedure
+			.input(z.object({ provider }))
+			.query(async ({ input }) => {
+				if (input.provider === "claude") {
+					const state = getClaudeProfile();
+					return {
+						activeId: state.activeProfileId,
+						accounts: state.profiles.map((p) => ({
+							id: p.id,
+							label: p.label,
+							ready: p.ready,
+							detail: p.exhausted
+								? "Usage limit reached"
+								: p.email || "Claude Code",
+						})),
+						sessions: [] as Array<{
+							key: string;
+							title: string;
+							accountId?: string;
+						}>,
+					};
+				}
+				const state = codexProfiles.list();
 				return {
-					activeId: state.activeProfileId,
-					accounts: state.profiles.map((p) => ({
-						id: p.id,
-						label: p.label,
-						ready: p.ready,
-						detail: p.exhausted
-							? "Usage limit reached"
-							: p.email || "Claude Code",
+					activeId: state.activeId,
+					accounts: await Promise.all(
+						state.profiles.map(async (p) => ({
+							id: p.id,
+							label: await codexSessionManager.profileLabel(p),
+							ready: existsSync(join(p.home, "auth.json")),
+							detail: "Codex",
+						})),
+					),
+					sessions: codexSessionManager.listSessions().map((s) => ({
+						key: s.key,
+						title: s.title,
+						accountId: s.accountId,
 					})),
-					sessions: [] as Array<{
-						key: string;
-						title: string;
-						accountId?: string;
-					}>,
 				};
-			}
-			const state = codexProfiles.list();
-			return {
-				activeId: state.activeId,
-				accounts: state.profiles.map((p) => ({
-					id: p.id,
-					label: p.label,
-					ready: existsSync(join(p.home, "auth.json")),
-					detail: "Codex",
-				})),
-				sessions: codexSessionManager
-					.listSessions()
-					.map((s) => ({ key: s.key, title: s.title, accountId: s.accountId })),
-			};
-		}),
+			}),
 		select: publicProcedure
 			.input(z.object({ provider, id: z.string(), key: z.string().optional() }))
 			.mutation(async ({ input }) => {

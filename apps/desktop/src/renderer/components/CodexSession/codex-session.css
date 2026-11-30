@@ -1,6 +1,7 @@
 .codex-native,
 .claude-conversation,
-.gemini-conversation {
+.gemini-conversation,
+.ollama-conversation {
 	/* PaneContent is a flex row. Inline-size containment removes our intrinsic
 	 * width, so explicitly fill the pane instead of shrinking to zero. */
 	width: 100%;
@@ -16,17 +17,32 @@
 	line-height: 1.65;
 	container-type: inline-size;
 }
-:is(.codex-native, .claude-conversation, .gemini-conversation)
+:is(
+		.codex-native,
+		.claude-conversation,
+		.gemini-conversation,
+		.ollama-conversation
+	)
 	:is(button, select) {
 	font-family: inherit;
 	cursor: pointer;
 }
-:is(.codex-native, .claude-conversation, .gemini-conversation)
+:is(
+		.codex-native,
+		.claude-conversation,
+		.gemini-conversation,
+		.ollama-conversation
+	)
 	:is(button, select):disabled {
 	cursor: default;
 	opacity: 0.45;
 }
-:is(.codex-native, .claude-conversation, .gemini-conversation)
+:is(
+		.codex-native,
+		.claude-conversation,
+		.gemini-conversation,
+		.ollama-conversation
+	)
 	:is(button, select, input):focus-visible {
 	outline: 2px solid var(--ring);
 	outline-offset: 3px;
@@ -201,7 +217,13 @@
 	text-decoration: underline;
 	text-underline-offset: 3px;
 }
-:is(.codex-native, .claude-conversation, .gemini-conversation) pre {
+:is(
+		.codex-native,
+		.claude-conversation,
+		.gemini-conversation,
+		.ollama-conversation
+	)
+	pre {
 	white-space: pre-wrap;
 	overflow: auto;
 	max-height: 420px;
@@ -218,7 +240,14 @@
 	padding: 2px 5px;
 	border-radius: 4px;
 }
-:is(.codex-native, .claude-conversation, .gemini-conversation) pre code {
+:is(
+		.codex-native,
+		.claude-conversation,
+		.gemini-conversation,
+		.ollama-conversation
+	)
+	pre
+	code {
 	background: none;
 	padding: 0;
 }

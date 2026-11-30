@@ -13,6 +13,9 @@ export const effortLabel = (value: string) =>
 export function SessionEffortSlider({
 	value,
 	options,
+	labels,
+	showReset = true,
+	deferChange = false,
 	onChange,
 	model,
 	defaultValue = "xhigh",
@@ -24,6 +27,9 @@ export function SessionEffortSlider({
 }: {
 	value: string;
 	options: readonly string[];
+	labels?: Record<string, string>;
+	showReset?: boolean;
+	deferChange?: boolean;
 	onChange: (value: string) => void;
 	model: string;
 	defaultValue?: string;
@@ -33,8 +39,15 @@ export function SessionEffortSlider({
 	onFastChange?: (fast: boolean) => void;
 	fastUsage?: string;
 }) {
-	const index = Math.max(0, options.indexOf(value));
+	const [draft, setDraft] = useState<string | null>(null);
+	const displayed = draft ?? value;
+	const label = labels?.[displayed] ?? effortLabel(displayed);
+	const index = Math.max(0, options.indexOf(displayed));
 	const [dragging, setDragging] = useState(false);
+	function endDrag() {
+		setDraft(null);
+		setDragging(false);
+	}
 	return (
 		<div className="session-effort-sheet" data-compact={compact}>
 			<div className="session-effort-heading">
@@ -52,27 +65,31 @@ export function SessionEffortSlider({
 						<Zap size={compact ? 16 : 20} />
 					</button>
 				) : (
-					<Zap size={20} aria-hidden="true" />
+					<span aria-hidden="true" />
 				)}
 				<div>
-					<strong>{effortLabel(value)}</strong>
+					<strong>{label}</strong>
 					<span>{model}</span>
 				</div>
-				<button
-					type="button"
-					aria-label="Reset effort to default"
-					title={`Reset to ${effortLabel(defaultValue)}`}
-					disabled={disabled}
-					onClick={() =>
-						onChange(
-							options.includes(defaultValue)
-								? defaultValue
-								: (options[options.length - 1] ?? value),
-						)
-					}
-				>
-					<RotateCcw size={compact ? 16 : 20} />
-				</button>
+				{showReset ? (
+					<button
+						type="button"
+						aria-label="Reset effort to default"
+						title={`Reset to ${effortLabel(defaultValue)}`}
+						disabled={disabled}
+						onClick={() =>
+							onChange(
+								options.includes(defaultValue)
+									? defaultValue
+									: (options[options.length - 1] ?? value),
+							)
+						}
+					>
+						<RotateCcw size={compact ? 16 : 20} />
+					</button>
+				) : (
+					<span aria-hidden="true" />
+				)}
 			</div>
 			<div
 				className="session-effort-range"
@@ -93,19 +110,28 @@ export function SessionEffortSlider({
 				<input
 					type="range"
 					aria-label="Reasoning effort"
-					aria-valuetext={effortLabel(value)}
+					aria-valuetext={label}
 					min={0}
 					max={Math.max(1, options.length - 1)}
 					step={1}
 					value={index}
 					disabled={disabled || options.length < 2}
-					onPointerDown={() => setDragging(true)}
-					onPointerUp={() => setDragging(false)}
-					onPointerCancel={() => setDragging(false)}
-					onBlur={() => setDragging(false)}
+					onPointerDown={(event) => {
+						event.currentTarget.setPointerCapture(event.pointerId);
+						setDragging(true);
+					}}
+					onPointerUp={(event) => {
+						const next = options[Number(event.currentTarget.value)];
+						if (deferChange && next && next !== value) onChange(next);
+						endDrag();
+					}}
+					onPointerCancel={endDrag}
+					onBlur={endDrag}
 					onChange={(event) => {
 						const next = options[Number(event.target.value)];
-						if (next) onChange(next);
+						if (!next) return;
+						if (deferChange && dragging) setDraft(next);
+						else onChange(next);
 					}}
 				/>
 			</div>

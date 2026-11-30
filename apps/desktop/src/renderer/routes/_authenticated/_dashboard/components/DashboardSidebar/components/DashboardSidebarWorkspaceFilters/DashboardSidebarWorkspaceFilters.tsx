@@ -1,20 +1,14 @@
-import { ListFilter, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import "./workspace-filters.css";
 
 interface DashboardSidebarWorkspaceFiltersProps {
 	query: string;
 	onQueryChange: (query: string) => void;
-	projectCount: number;
-	activeOnly: boolean;
-	onActiveOnlyChange: (activeOnly: boolean) => void;
 }
 
 export function DashboardSidebarWorkspaceFilters({
 	query,
 	onQueryChange,
-	projectCount,
-	activeOnly,
-	onActiveOnlyChange,
 }: DashboardSidebarWorkspaceFiltersProps) {
 	return (
 		<div className="workspace-collection-controls">
@@ -36,20 +30,6 @@ export function DashboardSidebarWorkspaceFilters({
 					</button>
 				)}
 			</label>
-			<div className="workspace-collection-filters">
-				<span>
-					{projectCount} {projectCount === 1 ? "project" : "projects"}
-				</span>
-				<button
-					type="button"
-					aria-pressed={activeOnly}
-					title="Show workspaces with agents working or waiting for your reply"
-					onClick={() => onActiveOnlyChange(!activeOnly)}
-				>
-					<ListFilter size={14} aria-hidden="true" />
-					Active only
-				</button>
-			</div>
 		</div>
 	);
 }

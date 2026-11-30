@@ -1,10 +1,10 @@
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { usePresetIcon } from "renderer/assets/app-icons/preset-icons";
 import { AttachmentStrip } from "renderer/components/SessionComposerControls/AttachmentStrip";
 import { ComposerImage } from "renderer/components/SessionComposerControls/ComposerImage";
 import { FlowMicrophone } from "renderer/components/SessionComposerControls/FlowMicrophone/FlowMicrophone";
 import { GrowingTextarea } from "renderer/components/SessionComposerControls/GrowingTextarea";
+import { SessionComposerButtons } from "renderer/components/SessionComposerControls/SessionComposerButtons/SessionComposerButtons";
 import { useComposerFileDrop } from "renderer/components/SessionComposerControls/useComposerFileDrop";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { prepareImage } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/hooks/usePaneRegistry/components/ClaudeSessionPane/composer-images";
@@ -32,7 +32,15 @@ export function GeminiComposer({
 	const [images, setImages] = useState<GeminiImage[]>(
 		() => geminiDrafts.get(paneId)?.images ?? [],
 	);
-	const modelIcon = usePresetIcon("gemini");
+	const model = session.controls?.find(
+		(control) => (control.kind ?? control.id) === "model",
+	);
+	const effort = session.controls?.find(
+		(control) =>
+			control.kind === "effort" ||
+			(!control.kind &&
+				["thought_level", "thinking_level"].includes(control.id)),
+	);
 	const picker = useRef<HTMLInputElement>(null);
 	const [pending, setPending] = useState(false);
 	const [preparing, setPreparing] = useState(false);
@@ -172,7 +180,7 @@ export function GeminiComposer({
 								disabled={preparing}
 								onClick={() => picker.current?.click()}
 							>
-								<Plus size={16} />
+								<Plus size={23} />
 							</button>
 							<input
 								ref={picker}
@@ -187,32 +195,34 @@ export function GeminiComposer({
 							/>
 						</>
 					)}
-					{session.controls?.map((option) => (
-						<div
-							className="gemini-control"
-							data-model={option.id === "model"}
-							key={option.id}
-						>
-							{option.id === "model" && modelIcon && (
-								<img src={modelIcon} alt="" />
+					{model || effort ? (
+						<SessionComposerButtons
+							provider="Gemini"
+							model={model?.currentValue ?? ""}
+							models={
+								model?.options.map(({ value, name }) => ({
+									id: value,
+									name,
+								})) ?? []
+							}
+							onModelChange={
+								model ? (value) => void change(model.id, value) : undefined
+							}
+							effort={effort?.currentValue ?? ""}
+							efforts={effort?.options.map((choice) => choice.value) ?? []}
+							effortNames={Object.fromEntries(
+								effort?.options.map(({ value, name }) => [value, name]) ?? [],
 							)}
-							<select
-								className="gemini-option"
-								aria-label={option.name}
-								title={option.name}
-								value={option.currentValue}
-								disabled={!ready || changing || pending}
-								onChange={(e) => void change(option.id, e.target.value)}
-							>
-								{option.options.map((choice) => (
-									<option key={choice.value} value={choice.value}>
-										{choice.name}
-									</option>
-								))}
-							</select>
-						</div>
-					))}
-					<span aria-hidden="true" />
+							onEffortChange={(value) => {
+								if (effort) void change(effort.id, value);
+							}}
+							showEffortReset={false}
+							deferEffortChange
+							disabled={!ready || changing || pending}
+						/>
+					) : (
+						<span aria-hidden="true" />
+					)}
 					<FlowMicrophone
 						paneId={paneId}
 						textarea={input}
@@ -221,7 +231,7 @@ export function GeminiComposer({
 					/>
 					<button
 						type="button"
-						className="session-send"
+						className={working ? "session-send session-stop" : "session-send"}
 						aria-label={working ? "Stop Gemini" : "Send message"}
 						title={working ? "Stop" : "Send"}
 						disabled={

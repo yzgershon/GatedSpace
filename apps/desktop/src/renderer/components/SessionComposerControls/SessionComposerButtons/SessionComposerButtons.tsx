@@ -6,7 +6,9 @@ export function SessionComposerButtons(
 	return (
 		<div className="session-composer-buttons">
 			<SessionComposerSettings {...props} section="model" />
-			<SessionComposerSettings {...props} section="permissions" />
+			{Boolean(props.modes?.length) && (
+				<SessionComposerSettings {...props} section="permissions" />
+			)}
 		</div>
 	);
 }

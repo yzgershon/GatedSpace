@@ -13,6 +13,7 @@
  * The panel loads when the command is EXACTLY matched, not merely a prefix, so
  * typing `/c` doesn't fire `/context` on the way to `/clear`.
  */
+
 import { cn } from "@superset/ui/utils";
 import { Check, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -28,6 +29,7 @@ import type {
 	ClaudeAccount,
 	ClaudeAccountsState,
 } from "renderer/components/ClaudeAccountSwap/useClaudeAccounts";
+import { sessionModelOptions } from "renderer/components/SessionComposerControls/model-labels";
 import {
 	type ContextReport,
 	type ModelReport,
@@ -215,6 +217,9 @@ function ModelPanel({
 	onPick: (id: string) => void;
 }) {
 	const choices = claudeModelChoices(report, catalog);
+	const display = sessionModelOptions(
+		choices.map(({ id, label }) => ({ id, name: label })),
+	);
 	const current = report?.current?.toLowerCase() ?? "";
 
 	return (
@@ -222,7 +227,7 @@ function ModelPanel({
 			<div className="px-2 py-1 text-[12.5px] text-muted-foreground">
 				Select a model
 			</div>
-			{choices.map((choice) => {
+			{choices.map((choice, index) => {
 				const selected = current.startsWith(choice.label.toLowerCase());
 				return (
 					<button
@@ -239,7 +244,7 @@ function ModelPanel({
 					>
 						<span className="min-w-0 flex-1">
 							<span className="block text-[13px] text-foreground">
-								{choice.label}
+								{display[index].label}
 							</span>
 							<span className="block text-[12px] text-muted-foreground/80">
 								{choice.description}

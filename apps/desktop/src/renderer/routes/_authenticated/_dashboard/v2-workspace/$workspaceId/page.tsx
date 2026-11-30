@@ -63,6 +63,7 @@ import { useV2WorkspaceRun } from "./hooks/useV2WorkspaceRun";
 import { useWorkspaceFileNavigation } from "./hooks/useWorkspaceFileNavigation";
 import { useWorkspaceHotkeys } from "./hooks/useWorkspaceHotkeys";
 import { useWorkspacePaneOpeners } from "./hooks/useWorkspacePaneOpeners";
+import { placeLaunchedPanes } from "./hooks/useWorkspacePaneOpeners/place-launched-panes";
 import { WorkspaceGitStatusProvider } from "./providers/WorkspaceGitStatusProvider";
 import { FileDocumentStoreProvider } from "./state/fileDocumentStore";
 import type { FilePaneData, PaneViewerData, SessionPaneData } from "./types";
@@ -610,6 +611,9 @@ function V2WorkspaceContent() {
 		});
 	}, [store]);
 
+	const openOllama = (target?: PaneLaunchTarget) =>
+		placeLaunchedPanes(store, [{ kind: "ollama", data: {} }], target);
+
 	const launchAllAgents = useCallback(() => {
 		for (const preset of emptyStateAgents) {
 			void runPresetOrSession(preset, { target: "active-tab" });
@@ -635,6 +639,7 @@ function V2WorkspaceContent() {
 			},
 			onOpenTerminal: () => addTerminalTab(options),
 			onOpenBrowser: () => addBrowserTab(options),
+			onOpenOllama: isRemote ? undefined : () => openOllama(paneTarget),
 			onOpenQuickOpen: handleQuickOpen,
 			onOpenSessions: openClaudeSessions,
 		};
@@ -785,6 +790,7 @@ function V2WorkspaceContent() {
 											void launchAgentAs(preset, mode);
 										}}
 										onLaunchAll={launchAllAgents}
+										onOpenOllama={isRemote ? undefined : () => openOllama()}
 										onOpenBrowser={addBrowserTab}
 										onOpenQuickOpen={handleQuickOpen}
 										onOpenTerminal={addTerminalTab}

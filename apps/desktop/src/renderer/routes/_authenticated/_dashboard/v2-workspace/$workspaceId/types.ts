@@ -59,6 +59,11 @@ export interface SessionPaneData {
 	cwd?: string;
 }
 
+export interface OllamaPaneData {
+	model?: string;
+	title?: string;
+}
+
 export interface ChatPaneData {
 	sessionId: string | null;
 	/**
@@ -124,6 +129,7 @@ export type PaneViewerData =
 	| CodexReviewPaneData
 	| FilePaneData
 	| TerminalPaneData
+	| OllamaPaneData
 	| ChatPaneData
 	| BrowserPaneData
 	| DevtoolsPaneData

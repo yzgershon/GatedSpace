@@ -40,6 +40,8 @@ export interface GeminiImage {
 }
 
 export interface GeminiConfigOption {
+	/** Older saved snapshots have only the ACP option ID. */
+	kind?: "model" | "effort";
 	id: string;
 	name: string;
 	currentValue: string;

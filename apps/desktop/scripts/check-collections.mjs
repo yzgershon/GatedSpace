@@ -102,35 +102,22 @@ if (!process.argv.includes("--serve")) {
 		// Exercise the real Workspaces controls too: the session-toolbar redesign
 		// previously removed their shared styles without any workspace coverage.
 		const workspace = page.locator(".check-project");
-		const activeFilter = workspace.getByRole("button", {
-			name: "Active only",
-			exact: true,
-		});
+		const project = workspace.locator(".workspace-collection");
 		const search = workspace.getByRole("textbox", {
 			name: "Search workspaces",
 		});
-		await search.fill("unmatched branch");
 		assert.equal(
-			await workspace
-				.locator(".workspace-collection-filters > span")
-				.textContent(),
-			"0 projects",
+			await workspace.getByRole("button", { name: "Active only" }).count(),
+			0,
 		);
+		assert.equal(await workspace.getByText(/^\d+ projects?$/).count(), 0);
+		await search.fill("unmatched branch");
+		assert.equal(await project.count(), 0);
 		await workspace
 			.getByRole("button", { name: "Clear workspace search" })
-			.click();
+			.press("Enter");
 		assert.equal(await search.inputValue(), "");
-		assert.equal(
-			await workspace
-				.locator(".workspace-collection-filters > span")
-				.textContent(),
-			"1 project",
-		);
-		await activeFilter.click();
-		assert.equal(await activeFilter.getAttribute("aria-pressed"), "true");
-		await activeFilter.press("Space");
-		assert.equal(await activeFilter.getAttribute("aria-pressed"), "false");
-		assert.equal(await activeFilter.innerText(), "Active only");
+		assert.equal(await project.count(), 1);
 		await page.setViewportSize({ width: 1600, height: 1100 });
 		for (const zoom of [1, 1.25, 1.5, 2]) {
 			for (const width of [220, 260, 320]) {
@@ -144,32 +131,19 @@ if (!process.argv.includes("--serve")) {
 				);
 				const geometry = await workspace.evaluate((el) => {
 					const controls = el.querySelector(".workspace-collection-controls");
-					const row = el.querySelector(".workspace-collection-filters");
-					const count = row.querySelector("span");
-					const button = row.querySelector("button");
-					const c = count.getBoundingClientRect(),
-						b = button.getBoundingClientRect(),
-						r = controls.getBoundingClientRect();
-					const hit = document.elementFromPoint(
-						b.x + b.width / 2,
-						b.y + b.height / 2,
-					);
+					const search = controls
+						.querySelector("label")
+						.getBoundingClientRect();
+					const project = el
+						.querySelector(".workspace-collection")
+						.getBoundingClientRect();
 					return {
-						gap: b.left - c.right,
-						sameRow: c.top >= b.top && c.bottom <= b.bottom,
-						contained: c.left >= r.left && b.right <= r.right,
-						fontSize: Number.parseFloat(getComputedStyle(count).fontSize),
+						gap: project.top - search.bottom,
 						overflow: controls.scrollWidth > controls.clientWidth,
-						clickable: button === hit || button.contains(hit),
 					};
 				});
 				assert.ok(
-					geometry.gap >= 8 * zoom &&
-						geometry.sameRow &&
-						geometry.contained &&
-						geometry.clickable &&
-						!geometry.overflow &&
-						geometry.fontSize <= 12,
+					geometry.gap >= 0 && geometry.gap <= 16 * zoom && !geometry.overflow,
 					`Workspace toolbar layout at ${width}px/${zoom}: ${JSON.stringify(geometry)}`,
 				);
 				if (width === 260)
@@ -185,7 +159,7 @@ if (!process.argv.includes("--serve")) {
 		});
 		await page.setViewportSize({ width: 1150, height: 900 });
 		checks.push(
-			"Real workspace search/clear and active-toggle keyboard behavior; separate count/filter at 220/260/320px and 100/125/150/200% zoom",
+			"Workspace search and keyboard clear; project immediately below search at 220/260/320px and 100/125/150/200% zoom",
 		);
 
 		for (const name of [

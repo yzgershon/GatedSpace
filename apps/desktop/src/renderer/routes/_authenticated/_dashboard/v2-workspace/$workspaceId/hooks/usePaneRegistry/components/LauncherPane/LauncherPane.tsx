@@ -15,6 +15,7 @@ import {
 	LuLayoutPanelTop,
 	LuSearch,
 } from "react-icons/lu";
+import { SiOllama } from "react-icons/si";
 import { TbWorld } from "react-icons/tb";
 import { usePresetIcon } from "renderer/assets/app-icons/preset-icons";
 import type { V2TerminalPresetRow } from "renderer/routes/_authenticated/providers/CollectionsProvider/dashboardSidebarLocal";
@@ -52,6 +53,7 @@ export interface NewTabPaneActions {
 	onOpenTerminal: () => void | Promise<void>;
 	onOpenBrowser: () => void | Promise<void>;
 	onOpenQuickOpen: () => void | Promise<void>;
+	onOpenOllama?: () => void;
 	onOpenSessions: () => void | Promise<void>;
 }
 
@@ -186,6 +188,7 @@ export function LauncherPane({
 	onOpenBrowser,
 	onOpenQuickOpen,
 	onOpenSessions,
+	onOpenOllama,
 	onDone,
 }: NewTabPaneActions & { onDone: () => void }) {
 	const openNewWorkspace = useOpenNewWorkspaceModal();
@@ -219,7 +222,7 @@ export function LauncherPane({
 			className="flex h-full w-full items-center justify-center overflow-auto p-6"
 		>
 			<div className="flex w-full max-w-[480px] flex-col">
-				{agents.length > 0 ? (
+				{agents.length > 0 || onOpenOllama ? (
 					<>
 						<span className="mb-2.5 px-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-muted-foreground/40">
 							Start an agent
@@ -227,7 +230,9 @@ export function LauncherPane({
 						<div
 							className={cn(
 								"grid gap-2",
-								agents.length > 1 ? "grid-cols-2" : "grid-cols-1",
+								agents.length + Number(Boolean(onOpenOllama)) > 1
+									? "grid-cols-2"
+									: "grid-cols-1",
 							)}
 						>
 							{agents.map((preset) =>
@@ -246,6 +251,19 @@ export function LauncherPane({
 										onClick={run(() => onLaunchAgent(preset))}
 									/>
 								),
+							)}
+							{onOpenOllama && (
+								<button
+									type="button"
+									className={AGENT_BUTTON_CLASS}
+									onClick={run(onOpenOllama)}
+								>
+									<SiOllama size={18} />
+									Ollama
+									<span className="ml-auto text-xs text-muted-foreground">
+										Local
+									</span>
+								</button>
 							)}
 						</div>
 					</>

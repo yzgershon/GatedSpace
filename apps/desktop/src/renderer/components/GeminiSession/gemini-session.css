@@ -1,65 +1,14 @@
 section.gemini-conversation {
 	--gemini-accent: color-mix(in oklab, #97baff 80%, var(--primary));
 	--gemini-star: color-mix(in oklab, #b99af3 72%, var(--primary));
-	--gemini-button-text: #152540;
 	background-color: var(--gs-pane-surface, var(--background));
 }
 .light .gemini-conversation {
 	--gemini-accent: color-mix(in oklab, #315ba2 85%, var(--foreground));
 	--gemini-star: color-mix(in oklab, #7755a9 80%, var(--foreground));
-	--gemini-button-text: white;
 }
 .gemini-conversation .codex-user-message {
 	background: color-mix(in oklab, var(--gemini-accent) 10%, var(--card));
-}
-.gemini-conversation .session-composer:focus-within {
-	border-color: color-mix(in oklab, var(--gemini-accent) 65%, var(--border));
-}
-.gemini-conversation .session-send:not(:disabled) {
-	background: var(--gemini-accent);
-	color: var(--gemini-button-text);
-}
-.gemini-conversation .session-composer[data-dragging="true"] {
-	outline: 2px solid var(--gemini-accent);
-}
-.gemini-control {
-	position: relative;
-	min-width: 0;
-	max-width: min(39%, 17rem);
-	border-radius: 6px;
-}
-.gemini-control[data-model="true"] {
-	background: color-mix(in oklab, var(--gemini-accent) 8%, transparent);
-}
-.gemini-control img {
-	position: absolute;
-	left: 7px;
-	top: 50%;
-	transform: translateY(-50%);
-	width: 14px;
-	height: 14px;
-	pointer-events: none;
-}
-.gemini-control .gemini-option {
-	display: block;
-	max-width: 100%;
-	text-overflow: ellipsis;
-	border-radius: inherit;
-	padding: 3px 5px;
-	font-size: 12px;
-	background: transparent;
-	color: var(--muted-foreground);
-}
-.gemini-control img + .gemini-option {
-	padding-left: 26px;
-	color: var(--foreground);
-}
-.gemini-control:has(select:enabled:hover) {
-	background: var(--accent);
-}
-.gemini-option option {
-	background: var(--popover);
-	color: var(--foreground);
 }
 .gemini-conversation
 	:is(.codex-user-message, .codex-assistant-message):has(+ .gemini-working) {

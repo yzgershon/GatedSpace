@@ -1,23 +1,33 @@
 import type { Tab } from "@superset/panes";
 import type { WorkspaceSession } from "renderer/stores/workspace-groups";
-import type { PaneViewerData, SessionPaneData } from "../../types";
+import type {
+	OllamaPaneData,
+	PaneViewerData,
+	SessionPaneData,
+} from "../../types";
 
-/** Both providers use kind="session". Read the saved provider, never the label. */
+/** Resolve session identity from the saved pane, including local model chats. */
 export function workspaceSessions(
 	tab: Tab<PaneViewerData>,
 	paneIds: readonly string[],
 ): WorkspaceSession[] {
 	return paneIds.flatMap((paneId) => {
 		const pane = tab.panes[paneId];
-		if (pane?.kind !== "session") return [];
+		if (pane?.kind !== "session" && pane?.kind !== "ollama") return [];
 		return [
 			{
 				paneId,
-				provider: (pane.data as SessionPaneData).provider ?? "claude",
+				provider:
+					pane.kind === "ollama"
+						? ("ollama" as const)
+						: ((pane.data as SessionPaneData).provider ?? "claude"),
 				title:
 					pane.titleOverride?.trim() ||
 					(Object.keys(tab.panes).length === 1
 						? tab.titleOverride?.trim()
+						: undefined) ||
+					(pane.kind === "ollama"
+						? (pane.data as OllamaPaneData).title
 						: undefined),
 			},
 		];

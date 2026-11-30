@@ -353,6 +353,27 @@ export const RELEASE_HIGHLIGHTS = [
 			},
 		],
 	},
+	{
+		version: "1.18.74",
+		title: "Local models with Ollama",
+		changes: [
+			{
+				title: "Chat with a model on your computer",
+				detail:
+					"Open Ollama in a local workspace. Choose a model by family and parameter size, see its download size, and attach images to conversations with a vision model.",
+			},
+			{
+				title: "Choose a model in any agent pane",
+				detail:
+					"Codex, Claude, and Gemini now share a model picker with shorter model names. The default Codex account shows the email from your local sign-in.",
+			},
+			{
+				title: "Reach your workspaces faster",
+				detail:
+					"The workspace list starts directly beneath search, giving your projects and sessions more room in the sidebar.",
+			},
+		],
+	},
 ] as const;
 
 function versionParts(version: string): number[] | null {

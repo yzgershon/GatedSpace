@@ -25,8 +25,13 @@ export function CodexAccount({
 			electronTrpcClient.agentAccounts.list.query({ provider: "codex" }),
 		refetchInterval: 30_000,
 	});
-	const nickname = profiles.data?.accounts.find(
-		(a) => a.id === state?.accountId,
+	const accountId =
+		state?.accountId ??
+		profiles.data?.sessions.find((session) => session.key === paneId)
+			?.accountId ??
+		(state?.threadId ? "default" : undefined);
+	const profileLabel = profiles.data?.accounts.find(
+		(a) => a.id === accountId,
 	)?.label;
 	const account = useQuery({
 		queryKey: ["native-codex-account", paneId, state?.accountId],
@@ -40,13 +45,17 @@ export function CodexAccount({
 		return (
 			<SessionAccountButton
 				provider="Codex"
-				label={nickname}
+				label={profileLabel}
 				onClick={() => requestAccountSwap({ kind: "codex", paneKey: paneId })}
 			/>
 		);
 	return (
 		<div className="max-w-64 px-2 py-1 text-xs text-muted-foreground">
-			<div>{nickname || "Codex account"}</div>
+			<div>
+				{profileLabel && profileLabel !== account.data?.label
+					? profileLabel
+					: "Codex account"}
+			</div>
 			<div className="truncate text-foreground" title={account.data?.label}>
 				{account.data?.label ||
 					(account.data?.signedIn === false

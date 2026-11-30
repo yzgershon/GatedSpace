@@ -664,7 +664,7 @@ export class GeminiSessionManager extends EventEmitter {
 	) {
 		live.snapshot.controls = personalModelControls(options);
 		const model = live.snapshot.controls.find(
-			(control) => control.id === "model",
+			(control) => control.kind === "model",
 		);
 		if (model) live.snapshot.model = model.currentValue;
 	}

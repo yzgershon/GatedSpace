@@ -22,14 +22,17 @@ function setup() {
 }
 
 describe("chooser launch placement", () => {
-	for (const provider of ["claude", "codex", "terminal"] as const) {
+	const agentPanes: Record<string, CreatePaneInput<PaneViewerData>> = {
+		claude: { kind: "session", data: { provider: "claude" } },
+		codex: { kind: "session", data: { provider: "codex" } },
+		terminal: { kind: "terminal", data: { terminalId: "term" } },
+		ollama: { kind: "ollama", data: {} },
+	};
+	for (const [provider, config] of Object.entries(agentPanes)) {
 		it(`keeps ${provider} in the chosen split and preserves its sibling`, () => {
 			const store = setup();
 			const sibling = store.getState().getPane("existing")?.pane;
-			const pane: CreatePaneInput<PaneViewerData> =
-				provider === "terminal"
-					? { id: "agent", kind: "terminal", data: { terminalId: "term" } }
-					: { id: "agent", kind: "session", data: { provider } };
+			const pane = { ...config, id: "agent" };
 			placeLaunchedPanes(store, [pane], { tabId: "group", paneId: "chooser" });
 			expect(store.getState().tabs).toHaveLength(1);
 			expect(store.getState().getPane("chooser")).toBeNull();

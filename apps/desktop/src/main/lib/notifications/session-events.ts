@@ -16,7 +16,7 @@ export class SessionEvents extends EventEmitter {
 
 	open(
 		key: string,
-		provider: "claude" | "codex" | "gemini",
+		provider: SessionNotificationState["provider"],
 		workspaceId?: string,
 	) {
 		this.sessions.set(key, { key, provider, workspaceId, status: "idle" });

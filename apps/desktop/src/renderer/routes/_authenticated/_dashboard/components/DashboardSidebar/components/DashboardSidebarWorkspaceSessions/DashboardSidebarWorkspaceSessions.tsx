@@ -1,5 +1,6 @@
 import { cn } from "@superset/ui/utils";
 import { useCallback, useSyncExternalStore } from "react";
+import { SiOllama } from "react-icons/si";
 import { usePresetIcon } from "renderer/assets/app-icons/preset-icons";
 import { useSessionPaneStatuses } from "renderer/hooks/useSessionPaneStatuses";
 import {
@@ -45,7 +46,7 @@ function SessionRow({
 			(callback) =>
 				provider === "codex"
 					? subscribeCodexSession(paneId, callback)
-					: provider === "gemini"
+					: provider === "gemini" || provider === "ollama"
 						? () => {}
 						: subscribeSession(paneId, callback),
 			[paneId, provider],
@@ -53,7 +54,7 @@ function SessionRow({
 		useCallback(() => {
 			if (savedTitle) return savedTitle;
 			if (provider === "claude") return getSessionTitle(paneId) ?? "";
-			if (provider === "gemini") return "";
+			if (provider === "gemini" || provider === "ollama") return "";
 			const nativeTitle = getCodexSession(paneId)?.title?.trim();
 			// A new Codex session's transport title is just the provider name.
 			return nativeTitle === "Codex" ? "" : (nativeTitle ?? "");
@@ -65,7 +66,9 @@ function SessionRow({
 			? "Codex"
 			: provider === "gemini"
 				? "Gemini"
-				: "Claude Code";
+				: provider === "ollama"
+					? "Ollama"
+					: "Claude Code";
 	const statusLabel = rateLimited
 		? "Usage limit reached"
 		: STATUS_LABELS[status];
@@ -85,12 +88,16 @@ function SessionRow({
 				title ? "w-full" : "shrink-0",
 			)}
 		>
-			<img
-				src={icon}
-				alt=""
-				className="size-4 shrink-0 object-contain"
-				draggable={false}
-			/>
+			{provider === "ollama" ? (
+				<SiOllama className="size-4 shrink-0" />
+			) : (
+				<img
+					src={icon}
+					alt=""
+					className="size-4 shrink-0 object-contain"
+					draggable={false}
+				/>
+			)}
 			{title && (
 				<span className="min-w-0 flex-1 truncate text-left">{title}</span>
 			)}

@@ -2,7 +2,11 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accountNickname, CodexProfiles } from "./codex-profiles";
+import {
+	accountNickname,
+	CodexProfiles,
+	codexProfileLabel,
+} from "./codex-profiles";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -39,4 +43,43 @@ test("a corrupt registry fails visibly instead of changing the selected account"
 	roots.push(root);
 	writeFileSync(join(root, "profiles.json"), "{}");
 	expect(() => new CodexProfiles(root).resolve()).toThrow("Could not read");
+});
+
+test("a stalled identity lookup still lets the account list load", async () => {
+	const profile = { id: "default", label: "Existing Codex account", home: "" };
+	expect(await codexProfileLabel(profile, () => new Promise(() => {}))).toBe(
+		"Default account",
+	);
+});
+
+test("the original profile displays the current CLI email without changing its saved name or binding", async () => {
+	const root = mkdtempSync(join(tmpdir(), "gs-account-label-"));
+	roots.push(root);
+	const profiles = new CodexProfiles(root);
+	profiles.bind("original-thread", "default");
+	const named = profiles.add("Work");
+	profiles.select(named.id);
+	const original = profiles.get(profiles.resolve("original-thread"));
+	const saved = readFileSync(join(root, "profiles.json"), "utf8");
+	const lookup = async (id: string) => {
+		expect(id).toBe("default");
+		return { email: "personal@example.com" };
+	};
+	expect(await codexProfileLabel(original, lookup)).toBe(
+		"personal@example.com",
+	);
+	expect(await codexProfileLabel(original, async () => ({}))).toBe(
+		"Default account",
+	);
+	expect(
+		await codexProfileLabel(original, async () => {
+			throw new Error("CLI offline");
+		}),
+	).toBe("Default account");
+	expect(await codexProfileLabel(named, lookup)).toBe("Work");
+	expect(readFileSync(join(root, "profiles.json"), "utf8")).toBe(saved);
+	profiles.rename("default", "My account");
+	expect(await codexProfileLabel(profiles.get("default"), lookup)).toBe(
+		"My account",
+	);
 });

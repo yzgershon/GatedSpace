@@ -58,3 +58,17 @@ test("a restored single-pane group retains its name until the pane has its own",
 	tab.panes.codex.titleOverride = "Fix sign-in";
 	expect(workspaceSessions(tab, ["codex"])[0].title).toBe("Fix sign-in");
 });
+
+test("a local Ollama chat appears under its own provider and respects a renamed pane", () => {
+	const tab = mixedTab();
+	tab.panes.local = {
+		id: "local",
+		kind: "ollama",
+		data: { title: "Read a diagram" },
+	};
+	expect(workspaceSessions(tab, ["local"])).toEqual([
+		{ paneId: "local", provider: "ollama", title: "Read a diagram" },
+	]);
+	tab.panes.local.titleOverride = "Sketches";
+	expect(workspaceSessions(tab, ["local"])[0].title).toBe("Sketches");
+});

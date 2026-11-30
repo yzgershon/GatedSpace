@@ -15,6 +15,7 @@ import { GrowingTextarea } from "renderer/components/SessionComposerControls/Gro
 import { MessageQueue } from "renderer/components/SessionComposerControls/MessageQueue/MessageQueue";
 import { useMessageQueue } from "renderer/components/SessionComposerControls/MessageQueue/useMessageQueue";
 import { useQueuedMessageEdit } from "renderer/components/SessionComposerControls/MessageQueue/useQueuedMessageEdit";
+import { sessionModelOptions } from "renderer/components/SessionComposerControls/model-labels";
 import { SessionChangesPill } from "renderer/components/SessionComposerControls/SessionChangesPill";
 import { SessionComposerButtons as SessionComposerSettings } from "renderer/components/SessionComposerControls/SessionComposerButtons/SessionComposerButtons";
 import { useComposerFileDrop } from "renderer/components/SessionComposerControls/useComposerFileDrop";
@@ -179,14 +180,14 @@ export function CodexComposer({
 			: slashToken
 				? CODEX_COMMANDS.filter((c) => c.name.includes(before))
 				: command?.name === "model" && before.includes(" ")
-					? models
+					? sessionModelOptions(models)
 							.filter((m) =>
-								`${m.id} ${m.name}`
+								`${m.id} ${m.name} ${m.label}`
 									.toLowerCase()
 									.includes(command.args.toLowerCase()),
 							)
 							.map((m) => ({
-								name: m.name || m.id,
+								name: m.label,
 								description: m.id,
 								insert: `/model ${m.id}`,
 							}))
@@ -574,7 +575,7 @@ export function CodexComposer({
 					<SessionComposerSettings
 						provider="Codex"
 						model={model}
-						models={models.map((m) => ({ id: m.id, name: m.name || m.id }))}
+						models={models}
 						onModelMenuOpenChange={(open) => {
 							if (open) onRefreshModels?.();
 						}}
@@ -678,7 +679,11 @@ export function CodexComposer({
 					)}
 					<button
 						type="button"
-						className="session-send"
+						className={
+							working && !editor.id
+								? "session-send session-stop"
+								: "session-send"
+						}
 						aria-label={
 							working
 								? "Stop Codex"

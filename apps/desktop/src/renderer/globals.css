@@ -53,8 +53,9 @@
  * The theme store will override these via JavaScript when a theme is applied.
  * This ensures the app looks correct during initial load before hydration.
  */
-:root {
-	/* Default to dark (ember) theme colors as fallback */
+:root,
+.ollama-dark-surface {
+	/* Ember is the app fallback and the palette for Ollama's own surfaces. */
 	--background: #151110;
 	--foreground: #eae8e6;
 	--card: #201e1c;

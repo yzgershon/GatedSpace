@@ -197,7 +197,7 @@ export function getV2NotificationSourcesForPane(
 	// is a v1 kind the v2 pane registry never registered. Missing this case is
 	// why the tab dot silently worked for terminals only: a session pane
 	// produced no sources at all, so there was never a status to show.
-	if (pane?.kind === "session" && pane.id) {
+	if ((pane?.kind === "session" || pane?.kind === "ollama") && pane.id) {
 		return [{ type: "session", id: pane.id }];
 	}
 	const chatId = getChatIdForPane(pane);

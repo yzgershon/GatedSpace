@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { codexProfiles } from "./agent-accounts/codex-profiles";
 import { getClaudeProfile } from "./claude-profile";
 import { resolveNativeClaude } from "./claude-session/resolve-native";
+import { codexSessionManager } from "./codex-session/session-manager";
 import { resolveCodexExecutable } from "./codex-session/transport";
 import { augmentWindowsRuntimePath } from "./windows-runtime-path";
 
@@ -62,11 +63,12 @@ export async function agentSetupStatus() {
 			);
 			const signedIn =
 				agent === "codex" || JSON.parse(stdout).loggedIn === true;
+			if (!signedIn) return { signedIn: false, nickname: null };
 			return {
 				signedIn,
-				nickname: signedIn
-					? (profile?.label ?? codexProfile?.label ?? null)
-					: null,
+				nickname: codexProfile
+					? await codexSessionManager.profileLabel(codexProfile)
+					: (profile?.label ?? null),
 			};
 		} catch {
 			return { signedIn: false, nickname: null };

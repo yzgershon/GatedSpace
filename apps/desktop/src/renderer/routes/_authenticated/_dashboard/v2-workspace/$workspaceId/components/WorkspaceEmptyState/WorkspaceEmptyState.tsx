@@ -8,6 +8,7 @@ import { useMemo } from "react";
 import type { IconType } from "react-icons";
 import { BsTerminalPlus } from "react-icons/bs";
 import { LuLayoutPanelTop, LuSearch } from "react-icons/lu";
+import { SiOllama } from "react-icons/si";
 import { TbWorld } from "react-icons/tb";
 import supersetEmptyStateWordmark from "renderer/components/WorkspaceView/ContentView/TabsContent/assets/superset-empty-state-wordmark.svg";
 import { EmptyTabActionButton } from "renderer/components/WorkspaceView/ContentView/TabsContent/components/EmptyTabActionButton";
@@ -16,6 +17,7 @@ import type { V2TerminalPresetRow } from "renderer/routes/_authenticated/provide
 import { useTheme } from "renderer/stores/theme";
 
 interface WorkspaceEmptyStateProps {
+	onOpenOllama?: () => void;
 	onOpenBrowser: () => void;
 	onOpenQuickOpen: () => void;
 	onOpenTerminal: () => void;
@@ -46,6 +48,7 @@ interface WorkspaceEmptyStateAction {
 
 export function WorkspaceEmptyState({
 	onOpenBrowser,
+	onOpenOllama,
 	onOpenQuickOpen,
 	onOpenTerminal,
 	agents,
@@ -55,6 +58,7 @@ export function WorkspaceEmptyState({
 	onLaunchAll,
 }: WorkspaceEmptyStateProps) {
 	const activeTheme = useTheme();
+	const visibleAgents = onLaunchAgent ? (agents ?? []) : [];
 	const { keys: newGroupDisplay } = useHotkeyDisplay("NEW_GROUP");
 	const { keys: newBrowserDisplay } = useHotkeyDisplay("NEW_BROWSER");
 	const { keys: quickOpenDisplay } = useHotkeyDisplay("QUICK_OPEN");
@@ -113,10 +117,10 @@ export function WorkspaceEmptyState({
 				 * one, and the three generic actions below were the only thing on
 				 * offer — so the common case took a trip through a menu.
 				 */}
-				{agents?.length && onLaunchAgent ? (
+				{visibleAgents.length > 0 || onOpenOllama ? (
 					<div className="mx-auto mb-5 w-full max-w-md">
 						<div className="grid grid-cols-2 gap-2">
-							{agents.map((preset) => {
+							{visibleAgents.map((preset) => {
 								const face = (
 									<span className="min-w-0 truncate">
 										{preset.name || "default"}
@@ -131,7 +135,7 @@ export function WorkspaceEmptyState({
 											data-first-run-agent={preset.name.toLowerCase()}
 											className={className}
 											key={preset.id}
-											onClick={() => onLaunchAgent(preset)}
+											onClick={() => onLaunchAgent?.(preset)}
 											type="button"
 										>
 											{face}
@@ -168,19 +172,32 @@ export function WorkspaceEmptyState({
 									</DropdownMenu>
 								);
 							})}
+							{onOpenOllama && (
+								<button
+									type="button"
+									className="flex h-10 items-center gap-2.5 rounded-lg border border-border bg-card px-3 text-left text-[13px] hover:bg-muted/50"
+									onClick={onOpenOllama}
+								>
+									<SiOllama size={16} />
+									Ollama
+									<span className="ml-auto text-xs text-muted-foreground">
+										Local
+									</span>
+								</button>
+							)}
 						</div>
 						{/*
 						 * Stated as a count rather than an ellipsis. "Launch more than
 						 * one…" reads as a picker you then have to fill in; this says
 						 * what the click does and does it in one.
 						 */}
-						{agents.length > 1 && onLaunchAll ? (
+						{visibleAgents.length > 1 && onLaunchAll ? (
 							<button
 								className="mt-3 w-full text-center text-[13px] text-highlight transition-colors hover:text-highlight/80"
 								onClick={onLaunchAll}
 								type="button"
 							>
-								Launch all {agents.length} side by side
+								Launch all {visibleAgents.length} side by side
 							</button>
 						) : null}
 					</div>

@@ -30,7 +30,9 @@ import {
 } from "../../../shared/codex-session/usage-limit";
 import { USAGE_CONTINUE_MESSAGE } from "../../../shared/usage-recovery";
 import {
+	type CodexProfile,
 	type CodexProfiles,
+	codexProfileLabel,
 	codexProfiles,
 } from "../agent-accounts/codex-profiles";
 import { accountCodexTransport } from "../agent-accounts/service";
@@ -394,16 +396,26 @@ export class CodexSessionManager extends EventEmitter {
 		);
 	}
 
-	async account(key?: string) {
+	account(key?: string) {
+		return this.accountForProfile(
+			key
+				? (this.get(key)?.accountId ?? "default")
+				: (this.profiles?.resolve() ?? "default"),
+		);
+	}
+	profileLabel(profile: CodexProfile) {
+		return codexProfileLabel(profile, (id) => this.accountForProfile(id));
+	}
+	private async accountForProfile(id: string) {
 		const result = record(
-			await (key
-				? this.forAccount(this.get(key)?.accountId ?? "default")
-				: this.connection()
-			).request("account/read", { refreshToken: false }),
+			await this.forAccount(id).request("account/read", {
+				refreshToken: false,
+			}),
 		);
 		const account = record(result.account);
 		return {
 			signedIn: Boolean(result.account),
+			email: text(account.email),
 			label: text(account.email) || text(account.type),
 			plan: text(account.planType),
 		};

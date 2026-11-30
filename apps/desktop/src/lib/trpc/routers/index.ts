@@ -29,6 +29,7 @@ import { createMenuRouter } from "./menu";
 import { createMigrationRouter } from "./migration";
 import { createMobileBridgeRouter } from "./mobile-bridge";
 import { createNotificationsRouter } from "./notifications";
+import { createOllamaRouter } from "./ollama";
 import { createPermissionsRouter } from "./permissions";
 import { createPortsRouter } from "./ports";
 import { createProjectsRouter } from "./projects";
@@ -54,6 +55,7 @@ export const createAppRouter = (getWindow: () => BrowserWindow | null) => {
 		claudeCompaction: createClaudeCompactionRouter(),
 		codexSession: createCodexSessionRouter(),
 		geminiSession: createGeminiSessionRouter(),
+		ollama: createOllamaRouter(),
 		sessionQueue: createSessionQueueRouter(),
 		flowDictation: createFlowDictationRouter(),
 		sessionNames: createSessionNamesRouter(),

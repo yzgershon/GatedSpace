@@ -18,12 +18,13 @@ export function personalModelControls(
 	raw: SelectOption[] = [],
 ): GeminiConfigOption[] {
 	return raw.flatMap((option) => {
+		const category = option.category ?? option.id;
 		if (
 			option.type !== "select" ||
 			!option.id ||
-			!["model", "thought_level", "thinking_level"].includes(
-				option.category ?? option.id,
-			)
+			(category !== "model" &&
+				category !== "thought_level" &&
+				category !== "thinking_level")
 		)
 			return [];
 		const options = (option.options ?? [])
@@ -37,6 +38,7 @@ export function personalModelControls(
 			? [
 					{
 						id: option.id,
+						kind: category === "model" ? "model" : "effort",
 						name: option.name || option.id,
 						currentValue: option.currentValue ?? "",
 						options,
