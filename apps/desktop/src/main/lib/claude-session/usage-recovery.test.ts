@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import {
 	type ClaudeStreamEvent,
@@ -7,6 +7,7 @@ import {
 import { buildTimeline } from "../../../shared/claude-session/timeline";
 import { USAGE_CONTINUE_MESSAGE } from "../../../shared/usage-recovery";
 import type { ClaudeSessionOptions, ClaudeSessionTransport } from "./transport";
+import * as usageRefresh from "./usage-refresh";
 
 // No real CLI, credentials, transcripts, names, or cross-process locks are touched.
 let canResume = true;
@@ -14,10 +15,16 @@ let heldElsewhere = false;
 mock.module("./transcript", () => ({
 	canResumeUnderConfigDir: () => canResume,
 }));
-mock.module("./usage-refresh", () => ({
-	refreshProfileUsage: async () => null,
-	readProfileQuotaReset: () => null,
-}));
+const refresh = spyOn(usageRefresh, "refreshProfileUsage").mockResolvedValue(
+	null,
+);
+const quotaReset = spyOn(usageRefresh, "readProfileQuotaReset").mockReturnValue(
+	null,
+);
+afterAll(() => {
+	refresh.mockRestore();
+	quotaReset.mockRestore();
+});
 mock.module("./cost-store", () => ({
 	getSessionCost: () => 0,
 	recordSessionCost: () => {},

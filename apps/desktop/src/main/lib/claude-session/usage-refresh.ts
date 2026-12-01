@@ -161,17 +161,27 @@ function runUsage(configDir: string): Promise<UsageReport | null> {
 	});
 }
 
-/**
- * Write the snapshot where the usage panel already looks, MERGING rather than
- * replacing: the status line may have recorded reset timestamps that `/usage`
- * doesn't report, and clobbering them would trade a real countdown for none.
- */
-function persist(configDir: string, report: UsageReport, now: number): void {
+/** Older text snapshots wrote a reset label even when the week belonged to one model. */
+function isUnverifiedTextWeek(week: unknown): boolean {
+	return (
+		typeof week === "object" &&
+		week !== null &&
+		"resets_label" in week &&
+		!("scope" in week && week.scope === "all_models")
+	);
+}
+
+/** Update the observed windows while preserving other data from the profile's status line. */
+export function persistProfileUsage(
+	configDir: string,
+	report: UsageReport,
+	now: number,
+): void {
 	const snapshot = toQuotaSnapshot(report, now);
-	if (!snapshot) return;
+	const modelOnlyWeek = report.hasModelSpecificWeek && !report.week;
+	if (!snapshot && !modelOnlyWeek) return;
 	const path = join(configDir, "cache", "rate-limits.json");
 	try {
-		mkdirSync(dirname(path), { recursive: true });
 		let existing: Record<string, unknown> = {};
 		try {
 			const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
@@ -191,14 +201,23 @@ function persist(configDir: string, report: UsageReport, now: number): void {
 				? { ...(prior as object), ...(next as object) }
 				: next;
 		};
+		let week = existing.seven_day;
+		if (snapshot?.seven_day) {
+			week = merge("seven_day", { ...snapshot.seven_day, scope: "all_models" });
+		} else if (modelOnlyWeek && isUnverifiedTextWeek(week)) {
+			week = null;
+		} else if (!snapshot) {
+			return;
+		}
+		mkdirSync(dirname(path), { recursive: true });
 		writeFileSync(
 			path,
 			JSON.stringify(
 				{
 					...existing,
-					five_hour: merge("five_hour", snapshot.five_hour),
-					seven_day: merge("seven_day", snapshot.seven_day),
-					updatedAt: snapshot.updatedAt,
+					five_hour: merge("five_hour", snapshot?.five_hour),
+					seven_day: week,
+					updatedAt: now,
 				},
 				null,
 				2,
@@ -227,7 +246,7 @@ export async function refreshProfileUsage(
 	lastRun.set(configDir, now);
 
 	const report = await runUsage(configDir);
-	if (report) persist(configDir, report, now);
+	if (report) persistProfileUsage(configDir, report, now);
 	return report;
 }
 

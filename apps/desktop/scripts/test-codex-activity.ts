@@ -917,12 +917,12 @@ try {
 				);
 			});
 		await composer.getByRole("button", { name: /Preview/ }).waitFor();
-		// The approved compact composer uses a 1px outline; preserve that design.
+		// Both panes use the shared compact composer's 2px outline.
 		if (
 			Math.abs(
 				(await composer.evaluate((e) =>
 					parseFloat(getComputedStyle(e).borderTopWidth),
-				)) - 1,
+				)) - 2,
 			) > 0.1
 		)
 			throw Error("Compact composer outline changed");

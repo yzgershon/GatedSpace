@@ -68,6 +68,58 @@ describe("parseUsageReport, against real captured output", () => {
 	});
 });
 
+describe("account-wide weekly usage", () => {
+	const overall = "Current week (all models): 64% used · resets Friday";
+	const fable = "Current week (Fable): 12% used · resets Monday";
+	const legacy = "Current week: 31% used · resets Sunday";
+
+	test.each([
+		["all models first", [overall, fable]],
+		["Fable first", [fable, overall]],
+		["unqualified week first", [legacy, overall, fable]],
+		["unqualified week last", [fable, overall, legacy]],
+	] as const)("keeps the all-models percentage and reset together (%s)", (_order, rows) => {
+		const report = parseUsageReport(rows.join("\n"));
+		expect(report.week).toEqual({ usedPercent: 64, resetsAt: "Friday" });
+		expect(toQuotaSnapshot(report, 0)?.seven_day).toEqual({
+			used_percentage: 64,
+			resets_label: "Friday",
+			resets_at: null,
+		});
+	});
+
+	test("recognizes the older unqualified weekly total alongside a model limit", () => {
+		const report = parseUsageReport([legacy, fable].join("\n"));
+		expect(report.week).toEqual({ usedPercent: 31, resetsAt: "Sunday" });
+	});
+
+	test("keeps a zero overall reading when model-specific usage is higher", () => {
+		const report = parseUsageReport(
+			"Current week (all models): 0% used · resets Friday\nCurrent week (Sonnet only): 100% used · resets Monday",
+		);
+		expect(report.week).toEqual({ usedPercent: 0, resetsAt: "Friday" });
+	});
+
+	test("model-specific limits alone supply no overall percentage or reset", () => {
+		const rows = [
+			fable,
+			"Current week (all models except Fable): 93% used · resets Tuesday",
+		];
+		const report = parseUsageReport(rows.join("\n"));
+		expect(report.week).toBeNull();
+		expect(toQuotaSnapshot(report, 0)).toBeNull();
+		expect(report.raw).toContain(fable);
+
+		rows.push("Current session: 7% used · resets soon");
+		expect(toQuotaSnapshot(parseUsageReport(rows.join("\n")), 0)).toMatchObject(
+			{
+				five_hour: { used_percentage: 7 },
+				seven_day: null,
+			},
+		);
+	});
+});
+
 describe("parseUsageReport, degrading", () => {
 	test("thousands separators in the counts", () => {
 		const report = parseUsageReport(

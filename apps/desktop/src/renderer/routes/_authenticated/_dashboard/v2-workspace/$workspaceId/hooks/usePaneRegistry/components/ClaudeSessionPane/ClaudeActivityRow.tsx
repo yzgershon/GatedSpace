@@ -14,6 +14,7 @@ import { ActivityDisclosure } from "renderer/components/SessionConversation/Acti
 import { MessageTime } from "renderer/components/SessionConversation/ConversationMessage";
 import type { ThinkingItem, ToolItem } from "shared/claude-session/timeline";
 import { displayCommand } from "shared/codex-session/command";
+import { claudeActivityType } from "./tool-folding";
 
 function field(item: ToolItem, ...keys: string[]) {
 	for (const key of keys) {
@@ -25,44 +26,37 @@ function field(item: ToolItem, ...keys: string[]) {
 
 /** Name the work from the tool request, including the actual shell command. */
 function describeTool(item: ToolItem, running: boolean) {
-	switch (item.name) {
-		case "Bash":
-		case "PowerShell":
+	switch (claudeActivityType(item)) {
+		case "commandExecution":
 			return {
 				icon: SquareTerminal,
 				label: `${running ? "Running" : "Ran"} ${displayCommand(field(item, "command")) || item.name}`,
 			};
-		case "Read":
-		case "NotebookRead":
+		case "read":
 			return {
 				icon: FileText,
 				label: `${running ? "Reading" : "Read"} ${field(item, "file_path", "notebook_path") || "file"}`,
 			};
-		case "Write":
-		case "Edit":
-		case "MultiEdit":
-		case "NotebookEdit":
+		case "fileChange":
 			return {
 				icon: Pencil,
 				label: `${running ? "Editing" : "Edited"} ${field(item, "file_path", "notebook_path") || "file"}`,
 			};
-		case "Glob":
-		case "Grep":
-		case "ToolSearch":
+		case "search":
+		case "toolSearch":
 			return {
 				icon: Search,
 				label: `${running ? "Searching" : "Searched"} ${field(item, "pattern", "query") || (item.name === "ToolSearch" ? "tools" : "files")}`,
 			};
-		case "WebSearch":
-		case "WebFetch":
+		case "webSearch":
+		case "webFetch":
 			return {
 				icon: Globe,
 				label: [item.name, field(item, "query", "url")]
 					.filter(Boolean)
 					.join(" · "),
 			};
-		case "Task":
-		case "Agent":
+		case "agent":
 			return { icon: Users, label: field(item, "description") || item.name };
 		default: {
 			const name = item.name.split("__").at(-1) || item.name;

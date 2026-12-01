@@ -170,6 +170,50 @@ test.each([
 	expect(elapsed({ ...live, workingSince: undefined })).toBeUndefined();
 });
 
+test("Conversation folds activity between visible replies in live and restored turns", () => {
+	const timeline = buildTimeline([
+		{ type: "local_user_message", id: "prompt", text: "Check the layout" },
+		{
+			type: "assistant",
+			uuid: "review",
+			message: {
+				content: [
+					{
+						type: "tool_use",
+						id: "read",
+						name: "Read",
+						input: { file_path: "layout.ts" },
+					},
+					{ type: "text", text: "Checking the controls next." },
+					{ type: "thinking", thinking: "Checking the layout." },
+					{
+						type: "tool_use",
+						id: "shell",
+						name: "Bash",
+						input: { command: "wc -l layout.ts" },
+					},
+					{
+						type: "tool_use",
+						id: "search",
+						name: "ToolSearch",
+						input: { query: "browser" },
+					},
+					{ type: "text", text: "The controls fit." },
+				],
+			},
+		},
+	] as ClaudeStreamEvent[]);
+	for (const status of ["streaming", "done"] as const) {
+		const html = renderPane("conversation", { ...timeline, status });
+		expect(html.match(/class="codex-group-heading"/g)).toHaveLength(2);
+		expect(html).toMatch(
+			/Read files[\s\S]*Checking the controls next\.[\s\S]*Reasoning summary, ran commands, used tools[\s\S]*The controls fit\./,
+		);
+		expect(html).not.toContain("wc -l layout.ts");
+		expect(html).not.toContain("codex-action-trigger");
+	}
+});
+
 test("the Editor retains both the active and finished thought duration across remounts", () => {
 	using clock = spyOn(Date, "now").mockReturnValue(30_000);
 	const events = [

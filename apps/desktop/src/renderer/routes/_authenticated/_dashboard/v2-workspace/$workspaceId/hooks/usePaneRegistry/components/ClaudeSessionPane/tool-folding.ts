@@ -78,6 +78,8 @@ export function conversationItems(items: TimelineItem[]): TimelineItem[] {
 	const visible: TimelineItem[] = [];
 	let reply: string[] = [];
 	for (const item of items) {
+		if ((item.kind === "thinking" || item.kind === "text") && !item.text.trim())
+			continue;
 		if (item.kind === "result") {
 			const result = item.result?.trim();
 			if (item.isError) visible.push(item);
@@ -101,6 +103,40 @@ export function conversationItems(items: TimelineItem[]): TimelineItem[] {
 		}
 	}
 	return visible;
+}
+
+export function claudeActivityType(item: TimelineItem): string | undefined {
+	if (item.kind === "thinking") return "reasoning";
+	if (item.kind !== "tool") return undefined;
+	switch (item.name) {
+		case "Bash":
+		case "PowerShell":
+			return "commandExecution";
+		case "Read":
+		case "NotebookRead":
+			return "read";
+		case "Write":
+		case "Edit":
+		case "MultiEdit":
+		case "NotebookEdit":
+			return "fileChange";
+		case "Glob":
+		case "Grep":
+			return "search";
+		case "ToolSearch":
+			return "toolSearch";
+		case "WebSearch":
+			return "webSearch";
+		case "WebFetch":
+			return "webFetch";
+		case "Task":
+		case "Agent":
+			return "agent";
+		default:
+			return (item.name.split("__").at(-1) ?? "").startsWith("browser_")
+				? "browser"
+				: "tool";
+	}
 }
 
 /** Hide only the transcript entries represented by the current recovery panel. */

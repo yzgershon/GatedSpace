@@ -33,8 +33,10 @@ export interface UsageReport {
 	headline: string;
 	/** The rolling five-hour window the CLI calls "Current session". */
 	session: UsageWindow | null;
-	/** The seven-day window. */
+	/** The seven-day window across all models. */
 	week: UsageWindow | null;
+	/** The CLI also supplied a weekly limit for a subset of models. */
+	hasModelSpecificWeek: boolean;
 	activity: UsageActivity[];
 	/** Kept so the dialog can fall back to showing exactly what the CLI said. */
 	raw: string;
@@ -42,7 +44,7 @@ export interface UsageReport {
 
 /** "Current session: 41% used · resets Jul 25, 5am (America/New_York)" */
 const WINDOW_RE =
-	/^Current (session|week)[^:]*:\s*(\d+)%\s*used\s*·\s*resets\s+(.+)$/i;
+	/^Current (session|week)\b([^:]*):\s*(\d+)%\s*used\s*·\s*resets\s+(.+)$/i;
 
 /** "Last 24h · 879 requests · 16 sessions" */
 const ACTIVITY_RE =
@@ -58,6 +60,7 @@ export function parseUsageReport(text: string): UsageReport {
 		headline: "",
 		session: null,
 		week: null,
+		hasModelSpecificWeek: false,
 		activity: [],
 		raw: text,
 	};
@@ -75,12 +78,22 @@ export function parseUsageReport(text: string): UsageReport {
 
 		const window = WINDOW_RE.exec(trimmed);
 		if (window) {
+			const [, period, qualifier, percent, reset] = window;
 			const parsed: UsageWindow = {
-				usedPercent: toInt(window[2] ?? "0"),
-				resetsAt: (window[3] ?? "").trim(),
+				usedPercent: toInt(percent ?? "0"),
+				resetsAt: (reset ?? "").trim(),
 			};
-			if (window[1]?.toLowerCase() === "session") report.session = parsed;
-			else report.week = parsed;
+			const scope = qualifier?.trim() ?? "";
+			if (period?.toLowerCase() === "session") {
+				report.session = parsed;
+			} else if (/^\(\s*all\s+models\s*\)$/i.test(scope)) {
+				report.week = parsed;
+			} else if (!scope) {
+				// Older CLI versions simply called the overall window "Current week".
+				report.week ??= parsed;
+			} else {
+				report.hasModelSpecificWeek = true;
+			}
 			// A window line ends whatever activity block preceded it.
 			current = null;
 			continue;

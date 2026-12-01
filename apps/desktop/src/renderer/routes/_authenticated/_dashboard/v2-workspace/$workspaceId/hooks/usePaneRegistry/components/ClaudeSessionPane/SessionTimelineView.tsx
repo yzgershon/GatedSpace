@@ -10,6 +10,8 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { ActivityGroup } from "renderer/components/SessionConversation/ActivityGroup";
+import { groupTranscriptActivity } from "renderer/components/SessionConversation/activity-groups";
 import {
 	ConversationMessage,
 	MessageTime,
@@ -34,6 +36,7 @@ import { ClaudeActivityRow } from "./ClaudeActivityRow";
 import { ImageChip } from "./ImageChip";
 import { DIFF_MAX_CHARS, SessionDiff } from "./SessionDiff";
 import {
+	claudeActivityType,
 	conversationItems,
 	foldRuns,
 	foldSummary,
@@ -1126,12 +1129,34 @@ export function SessionTimelineView({
 		active: boolean,
 	): React.ReactNode {
 		const visible = conversationItems(items);
-		const lastResponseOrTool = visible.findLastIndex(
+		const lastResponseOrTool = visible.findLast(
 			(item) => item.kind === "text" || item.kind === "tool",
 		);
-		return visible.map((item, index) =>
-			renderItem(item, active, index < lastResponseOrTool),
-		);
+		return groupTranscriptActivity(visible, claudeActivityType).map((entry) => {
+			if (entry.kind === "item")
+				return renderItem(
+					entry.item,
+					active,
+					entry.item !== lastResponseOrTool,
+				);
+			const status = entry.items.some(
+				(i) => i.kind === "tool" && i.status === "error",
+			)
+				? "Failed"
+				: entry.items.some(
+							(i) => i.kind === "tool" && i.status === "interrupted",
+						)
+					? "Interrupted"
+					: undefined;
+			return (
+				<ActivityGroup
+					key={entry.key}
+					types={entry.types}
+					status={status}
+					renderRows={() => entry.items.map((item) => renderItem(item, active))}
+				/>
+			);
+		});
 	}
 
 	function renderItem(

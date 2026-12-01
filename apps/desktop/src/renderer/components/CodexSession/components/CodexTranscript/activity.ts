@@ -56,17 +56,6 @@ export function transcriptTurns(state?: CodexSessionState): TranscriptTurn[] {
 	return [...turns.values()];
 }
 
-export function groupActivities(items: CodexItem[]): CodexItem[][] {
-	const groups: CodexItem[][] = [];
-	for (const item of items) {
-		const last = groups.at(-1);
-		if (item.kind === "assistant" || !last || last[0].kind === "assistant")
-			groups.push([item]);
-		else last.push(item);
-	}
-	return groups;
-}
-
 /** Describe observable work, without exposing or inventing private reasoning. */
 export function activeWorkLabel(turn: TranscriptTurn): string {
 	const current = turn.work.findLast(
@@ -132,38 +121,8 @@ export function activityLabel(item: CodexItem, running = false): string {
 	}
 }
 
-export function groupLabel(items: CodexItem[]) {
-	const labels = [
-		...new Set(
-			items.map((item) => {
-				switch (activityKind(item)) {
-					case "fileChange":
-						return "Edited files";
-					case "commandExecution":
-						return "Ran commands";
-					case "read":
-						return "Read files";
-					case "search":
-						return "Searched files";
-					case "webSearch":
-						return "Searched the web";
-					case "browser":
-						return "Used browser";
-					case "imageView":
-						return "Viewed images";
-					case "reasoning":
-						return "Reasoning summary";
-					default:
-						return "Used tools";
-				}
-			}),
-		),
-	];
-	return labels
-		.map((label, index) =>
-			index ? label[0].toLowerCase() + label.slice(1) : label,
-		)
-		.join(", ");
+export function codexActivityType(item: CodexItem) {
+	return item.kind === "activity" ? activityKind(item) : undefined;
 }
 
 export function formatDuration(ms: number) {

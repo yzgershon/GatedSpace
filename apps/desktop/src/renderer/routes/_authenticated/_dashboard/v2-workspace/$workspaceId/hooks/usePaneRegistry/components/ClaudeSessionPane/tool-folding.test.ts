@@ -7,10 +7,15 @@
  * exactly that reason.
  */
 import { describe, expect, test } from "bun:test";
+import {
+	activityGroupLabel,
+	groupTranscriptActivity,
+} from "renderer/components/SessionConversation/activity-groups";
 import type { ClaudeStreamEvent } from "shared/claude-session/events";
 import type { ToolItem } from "shared/claude-session/timeline";
 import { buildTimeline } from "shared/claude-session/timeline";
 import {
+	claudeActivityType,
 	conversationItems,
 	foldRuns,
 	foldSummary,
@@ -47,7 +52,7 @@ function call(
 	};
 }
 
-test("Conversation shows individual calls and real replies without completed-turn receipts", () => {
+test("Conversation retains tool details and real replies without duplicate turn receipts", () => {
 	const tools = [
 		call("Read", 1),
 		call("Bash", 2, { status: "error" }),
@@ -87,6 +92,31 @@ test("Conversation shows individual calls and real replies without completed-tur
 	expect(conversationItems([{ ...result, isError: true }])).toEqual([
 		{ ...result, isError: true },
 	]);
+});
+
+test("streaming activity keeps one disclosure as reasoning is finalized and tools arrive", () => {
+	const draft = {
+		kind: "thinking",
+		id: "draft",
+		text: "Checking the layout",
+		parentToolUseId: null,
+	} as const;
+	const finished = { ...draft, id: "final" };
+	const tools = [call("ToolSearch", 1), call("Agent", 2), call("Bash", 3)];
+	const live = groupTranscriptActivity([draft], claudeActivityType)[0];
+	const replay = groupTranscriptActivity(
+		conversationItems([finished, { ...draft, text: " " }, ...tools]),
+		claudeActivityType,
+	);
+	expect(replay).toHaveLength(1);
+	const group = replay[0];
+	if (live.kind !== "activity" || group.kind !== "activity")
+		throw new Error("Expected a single activity group");
+	expect(group.key).toBe(live.key);
+	expect(group.items).toEqual([finished, ...tools]);
+	expect(activityGroupLabel(group.types)).toBe(
+		"Reasoning summary, used tools, ran commands",
+	);
 });
 
 test("only the current quota notice and its failed summary are replaced by a visible card", () => {

@@ -1,11 +1,13 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useId, useLayoutEffect, useState } from "react";
+import { ActivityGroup } from "renderer/components/SessionConversation/ActivityGroup";
+import { groupTranscriptActivity } from "renderer/components/SessionConversation/activity-groups";
 import {
 	activeWorkLabel,
-	groupActivities,
+	codexActivityType,
 	type TranscriptTurn,
 } from "../../activity";
-import { ActivityGroup } from "../ActivityGroup/ActivityGroup";
+import { ActivityRow } from "../ActivityRow/ActivityRow";
 import { TranscriptMessage } from "../TranscriptMessage/TranscriptMessage";
 import { WorkHeading } from "../WorkHeading/WorkHeading";
 
@@ -55,16 +57,28 @@ export function TurnActivity({
 									ease: [0.22, 1, 0.36, 1],
 								}}
 							>
-								{groupActivities(turn.work).map((group) =>
-									group[0].kind === "assistant" ? (
-										<TranscriptMessage item={group[0]} key={group[0].id} />
-									) : (
-										<ActivityGroup
-											items={group}
-											active={turn.active}
-											key={group[0].id}
-										/>
-									),
+								{groupTranscriptActivity(turn.work, codexActivityType).map(
+									(entry) =>
+										entry.kind === "item" ? (
+											<TranscriptMessage
+												item={entry.item}
+												key={entry.item.id}
+											/>
+										) : (
+											<ActivityGroup
+												key={entry.key}
+												types={entry.types}
+												renderRows={() =>
+													entry.items.map((item) => (
+														<ActivityRow
+															key={item.id}
+															item={item}
+															activeTurn={turn.active}
+														/>
+													))
+												}
+											/>
+										),
 								)}
 							</motion.div>
 						)}

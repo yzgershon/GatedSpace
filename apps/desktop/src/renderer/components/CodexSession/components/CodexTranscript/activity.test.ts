@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
+import {
+	activityGroupLabel,
+	groupTranscriptActivity,
+} from "renderer/components/SessionConversation/activity-groups";
 import type { CodexItem, CodexSessionState } from "shared/codex-session/types";
 import {
 	activeWorkLabel,
+	codexActivityType,
 	diffStats,
-	groupActivities,
-	groupLabel,
 	type TranscriptTurn,
 	transcriptTurns,
 } from "./activity";
@@ -99,11 +102,18 @@ test("Desktop groups preserve commentary order and leave final answers outside c
 	const turn = turns[0];
 	expect(turn.answers.map((i) => i.id)).toEqual(["end"]);
 	expect(turn.users.map((i) => i.id)).toEqual(["u"]);
-	expect(groupActivities(turn.work).map((g) => g.map((i) => i.id))).toEqual([
-		["a"],
-		["c", "f"],
-	]);
-	expect(groupLabel(turn.work.slice(1))).toBe("Ran commands, edited files");
+	const entries = groupTranscriptActivity(turn.work, codexActivityType);
+	expect(
+		entries.map((entry) =>
+			entry.kind === "item"
+				? [entry.item.id]
+				: entry.items.map((item) => item.id),
+		),
+	).toEqual([["a"], ["c", "f"]]);
+	const group = entries[1];
+	expect(group?.kind === "activity" && activityGroupLabel(group.types)).toBe(
+		"Ran commands, edited files",
+	);
 });
 
 test("optimistic user prompt and waiting activity belong to one turn before acknowledgement", () => {

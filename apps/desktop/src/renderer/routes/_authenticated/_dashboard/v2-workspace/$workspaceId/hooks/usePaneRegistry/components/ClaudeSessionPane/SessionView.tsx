@@ -199,7 +199,9 @@ export function SessionView({
 					onClickCapture={(event) => {
 						if (
 							conversation &&
-							(event.target as Element).closest(".codex-action-trigger")
+							(event.target as Element).closest(
+								".codex-action-trigger, .codex-group-heading",
+							)
 						) {
 							stickRef.current = false;
 						}

@@ -374,6 +374,28 @@ export const RELEASE_HIGHLIGHTS = [
 			},
 		],
 	},
+	{
+		version: "1.18.75",
+		title: "Expandable activity in Claude conversations",
+		changes: [
+			{
+				title: "See what Claude ran",
+				detail:
+					"In Conversation layout, reasoning, file reads, commands and tools share one expandable row between replies. Open it to see individual steps, timestamps, output and file changes.",
+			},
+		],
+	},
+	{
+		version: "1.18.76",
+		title: "Account-wide Claude usage",
+		changes: [
+			{
+				title: "See your full weekly allowance",
+				detail:
+					"The weekly meter shows the percentage used across all Claude models and when that allowance resets. A usage refresh corrects older readings that showed only Fable.",
+			},
+		],
+	},
 ] as const;
 
 function versionParts(version: string): number[] | null {
