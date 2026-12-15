@@ -836,6 +836,8 @@ const TimelineItemRow = memo(function TimelineItemRow({
 			);
 		case "thinking":
 			return <ThinkingBlock item={item} streaming={streaming} />;
+		case "compaction":
+			return <ClaudeActivityRow item={item} active={false} />;
 		case "tool": {
 			return (
 				<ToolCall item={item}>
@@ -1315,6 +1317,7 @@ export function SessionTimelineView({
 				>
 					<WorkingIndicator
 						startedAt={timeline.workingSince}
+						compacting={timeline.compacting}
 						className={conversation ? undefined : "min-w-0 flex-1 pl-8"}
 					/>
 					{!conversation && statusLine === "rich" && onInterrupt ? (

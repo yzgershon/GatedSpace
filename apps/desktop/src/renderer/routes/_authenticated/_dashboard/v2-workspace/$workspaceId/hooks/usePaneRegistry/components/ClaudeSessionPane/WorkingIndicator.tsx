@@ -31,10 +31,12 @@ function subscribeMotion(onChange: () => void) {
 export function WorkingIndicator({
 	startedAt,
 	phrase = true,
+	compacting = false,
 	className,
 }: {
 	startedAt?: number;
 	phrase?: boolean;
+	compacting?: boolean;
 	className?: string;
 }) {
 	// Undated history can animate but has no measured elapsed time.
@@ -47,6 +49,7 @@ export function WorkingIndicator({
 		prefersReducedMotion,
 		() => true,
 	);
+	const typePhrases = phrase && !compacting && !reduced;
 
 	useEffect(() => {
 		let timer: number;
@@ -57,7 +60,7 @@ export function WorkingIndicator({
 			const elapsed = Math.max(0, stamp - start);
 			setNow(stamp);
 			let nextIn = 1000 - (elapsed % 1000);
-			if (phrase && !reduced)
+			if (typePhrases)
 				nextIn = Math.min(nextIn, typingFrame(elapsed, offset).nextIn);
 			timer = window.setTimeout(tick, nextIn);
 		}
@@ -67,17 +70,17 @@ export function WorkingIndicator({
 			window.clearTimeout(timer);
 			document.removeEventListener("visibilitychange", tick);
 		};
-	}, [start, offset, phrase, reduced]);
+	}, [start, offset, typePhrases]);
 
 	const elapsed = Math.max(0, now - start);
-	const frame = phrase && !reduced ? typingFrame(elapsed, offset) : null;
+	const frame = typePhrases ? typingFrame(elapsed, offset) : null;
 	return (
 		<output
 			className={cn("claude-working", className)}
 			style={
 				{ "--claude-working-accent": agentAccent("claude") } as CSSProperties
 			}
-			aria-label="Claude is working"
+			aria-label={compacting ? "Claude is compacting" : "Claude is working"}
 			aria-live="off"
 		>
 			<svg
@@ -95,11 +98,11 @@ export function WorkingIndicator({
 			</svg>
 			{phrase && (
 				<span className="claude-working-word" aria-hidden>
-					{frame?.text ?? "Working"}
-					{frame && (
+					{compacting ? "Compacting" : (frame?.text ?? "Working")}
+					{!reduced && (
 						<span
 							className="claude-working-caret"
-							data-holding={frame.holding}
+							data-holding={compacting || frame?.holding}
 						/>
 					)}
 				</span>

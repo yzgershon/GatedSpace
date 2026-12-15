@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
@@ -10,9 +10,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseUsageReport } from "shared/claude-session/usage-report";
-import { persistProfileUsage, readProfileLimits } from "./usage-refresh";
+import * as native from "./resolve-native";
+import {
+	parseUsageResponse,
+	persistProfileUsage,
+	readProfileLimits,
+	refreshProfileUsage,
+} from "./usage-refresh";
 
-describe("weekly usage in a Claude profile", () => {
+describe("usage in a Claude profile", () => {
 	let profile: string;
 	let cacheFile: string;
 	const fable = "Current week (Fable): 12% used · resets Monday";
@@ -35,6 +41,125 @@ describe("weekly usage in a Claude profile", () => {
 		rmSync(profile, { recursive: true, force: true });
 	});
 
+	function response(limits: unknown, id = "usage") {
+		return JSON.stringify({
+			type: "control_response",
+			response: {
+				subtype: "success",
+				request_id: id,
+				response: { rate_limits_available: !!limits, rate_limits: limits },
+			},
+		});
+	}
+	test("uses structured plan data from the right request, keeping percentage units and the exact reset", () => {
+		const now = Date.now();
+		const reset = Math.floor(now / 1000) + 900;
+		const rate = {
+			utilization: 38,
+			resets_at: new Date(reset * 1000).toISOString(),
+		};
+		const report = parseUsageResponse(
+			[
+				"unrelated",
+				response({ five_hour: { ...rate, utilization: 0 } }, "other"),
+				response({
+					five_hour: rate,
+					seven_day: { ...rate, utilization: 64 },
+					seven_day_fable: { ...rate, utilization: 12 },
+				}),
+			].join("\n"),
+			"usage",
+		);
+		if (!report) throw new Error("Expected a usage report");
+		persistProfileUsage(profile, report, now);
+		expect(readProfileLimits(profile)).toMatchObject({
+			fiveHourPercent: 38,
+			weeklyPercent: 64,
+		});
+		expect(
+			JSON.parse(readFileSync(cacheFile, "utf8")).five_hour.resets_at,
+		).toBe(reset);
+		expect(parseUsageReport(report.raw).session?.usedPercent).toBe(38);
+	});
+	test("does not turn absent limits, wrong IDs, invalid percentages or model quotas into plan usage", () => {
+		for (const raw of [
+			response(null),
+			response({
+				five_hour: { utilization: null },
+				seven_day_fable: { utilization: 52 },
+			}),
+			response({ five_hour: { utilization: 101 } }),
+			response({ five_hour: { utilization: 20 } }, "other"),
+			JSON.stringify({ type: "result", result: "Estimated cost: $0.00" }),
+		]) {
+			expect(parseUsageResponse(raw, "usage")).toBeNull();
+		}
+	});
+	test("preserves real zero and supports legacy command results", () => {
+		expect(
+			parseUsageResponse(
+				response({ five_hour: { utilization: 0, resets_at: null } }),
+				"usage",
+			)?.session?.usedPercent,
+		).toBe(0);
+		expect(
+			parseUsageResponse(JSON.stringify({ type: "result", result: allModels }))
+				?.week?.usedPercent,
+		).toBe(64);
+	});
+	test("a delayed refresh cannot replace newer status-line readings", () => {
+		seed(modelWindow);
+		persistProfileUsage(
+			profile,
+			parseUsageReport("Current session: 0% used · resets later"),
+			0,
+		);
+		expect(readProfileLimits(profile).fiveHourPercent).toBe(25);
+	});
+	test.each([
+		"structured",
+		"legacy",
+	])("queries the pane CLI with its profile, without persisting transcripts (%s)", async (mode) => {
+		const fixture = join(profile, "usage-client.cjs");
+		const calls = join(profile, "calls.log");
+		writeFileSync(
+			fixture,
+			`
+const fs = require("node:fs");
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+if (process.env.CLAUDE_CONFIG_DIR !== __dirname || !process.argv.includes("--no-session-persistence")) process.exit(1);
+fs.appendFileSync(__dirname + "/calls.log", input.request?.subtype ?? input.message.content[0].text);
+const supports = process.argv[2] === "structured";
+const reply = input.type === "control_request" ? {
+ type: "control_response",
+ response: {
+  request_id: input.request_id, subtype: supports ? "success" : "error",
+  response: {rate_limits_available: true, rate_limits: {five_hour: {utilization: 47, resets_at: null}}}
+ }
+} : {type: "result", result: "Current session: 33% used · resets later"};
+console.log(JSON.stringify(reply));
+ `,
+		);
+		const resolve = spyOn(native, "resolveNativeClaude").mockReturnValue({
+			command: process.execPath,
+			args: [fixture, mode],
+			env: {},
+		});
+		try {
+			await Promise.all([
+				refreshProfileUsage(profile),
+				refreshProfileUsage(profile, { force: true }),
+			]);
+			expect(readProfileLimits(profile).fiveHourPercent).toBe(
+				mode === "structured" ? 47 : 33,
+			);
+			expect(readFileSync(calls, "utf8")).toBe(
+				mode === "structured" ? "get_usage" : "get_usage/usage",
+			);
+		} finally {
+			resolve.mockRestore();
+		}
+	});
 	function seed(weekly: object) {
 		writeFileSync(
 			cacheFile,

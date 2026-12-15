@@ -131,7 +131,7 @@ function ClaudeSessionPaneInner({
 			// refuses to answer.
 			if (command === "/usage") {
 				const report = await electronTrpcClient.usage.refreshLimits
-					.mutate({ force: true })
+					.mutate({ force: true, configDir: accountConfigDir ?? undefined })
 					.catch(() => null);
 				return report?.raw ?? null;
 			}
@@ -145,7 +145,7 @@ function ClaudeSessionPaneInner({
 				})
 				.catch(() => null);
 		},
-		[paneId],
+		[paneId, accountConfigDir],
 	);
 
 	const sessionId = timeline.header?.sessionId;
@@ -153,15 +153,7 @@ function ClaudeSessionPaneInner({
 		if (sessionId && sessionId !== resumeSessionId) onSessionId?.(sessionId);
 	}, [sessionId, resumeSessionId, onSessionId]);
 
-	/**
-	 * Refresh the usage numbers each time a turn settles.
-	 *
-	 * The panel reads a file written by the CLI's status line, and a headless
-	 * session never renders one — so an account used only through this pane sat
-	 * at 0% forever. Asking the CLI for `/usage` fills it in. That call is
-	 * answered locally (`turns=0 cost=0`), so this spends nothing and sends
-	 * nothing; main throttles it to once a minute per profile regardless.
-	 */
+	// Refresh this pane's account after a turn. Main coalesces concurrent checks.
 	const status = timeline.status;
 	const [limits, setLimits] = useState<UsageLimits | null>(null);
 	/*

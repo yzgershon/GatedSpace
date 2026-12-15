@@ -141,7 +141,11 @@ export interface SystemInitEvent {
 export interface SystemStatusEvent {
 	type: "system";
 	subtype: "status";
-	status: string;
+	status: string | null;
+	compact_result?: "success" | "failed";
+	permissionMode?: string;
+	parent_tool_use_id?: string | null;
+	timestamp?: string;
 	session_id: string;
 	uuid: string;
 }
@@ -152,7 +156,8 @@ export interface CompactBoundaryEvent {
 	uuid: string;
 	session_id: string;
 	parent_tool_use_id?: string | null;
-	compact_metadata: { trigger: "auto" | "manual"; pre_tokens: number };
+	timestamp?: string;
+	compact_metadata?: { trigger: "auto" | "manual"; pre_tokens: number };
 }
 
 export interface HookStartedEvent {
@@ -197,6 +202,7 @@ export interface AssistantEvent {
 /** A user turn — in headless runs this carries tool_result blocks. */
 export interface UserEvent {
 	type: "user";
+	isSynthetic?: boolean;
 	message:
 		| { role: "user"; content: ToolResultBlock[] }
 		| Record<string, unknown>;
@@ -385,6 +391,20 @@ export function isInitEvent(e: ClaudeStreamEvent): e is SystemInitEvent {
 	return e.type === "system" && e.subtype === "init";
 }
 
+/** Claude clears its compaction status with null. Permission updates can also carry null. */
+export function isCompactionStatus(
+	e: ClaudeStreamEvent,
+): e is SystemStatusEvent {
+	return (
+		e.type === "system" &&
+		e.subtype === "status" &&
+		!e.parent_tool_use_id &&
+		(e.status === "compacting" ||
+			e.compact_result !== undefined ||
+			(e.status === null && !e.permissionMode))
+	);
+}
+
 export function isResultEvent(e: ClaudeStreamEvent): e is ResultEvent {
 	return e.type === "result";
 }
@@ -424,6 +444,8 @@ export function parseLiveStreamLine(
 		(event.type === "assistant" ||
 			event.type === "user" ||
 			event.type === "result" ||
+			isCompactionStatus(event) ||
+			(event.type === "system" && event.subtype === "compact_boundary") ||
 			(event.type === "stream_event" &&
 				(event.event?.type === "message_start" ||
 					event.event?.type === "content_block_start" ||

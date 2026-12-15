@@ -25,6 +25,7 @@ import type {
 	ToolResultBlock,
 	UserAttachment,
 } from "./events";
+import { isCompactionStatus } from "./events";
 import { isInterruptedResult, isInterruptMarker } from "./interruption";
 import { isSyntheticUserTurn } from "./synthetic-user-turn";
 import { claudeUsageLimit } from "./usage-limit";
@@ -65,6 +66,12 @@ export interface ThinkingItem {
 	kind: "thinking";
 	id: string;
 	text: string;
+	parentToolUseId: string | null;
+}
+export interface CompactionItem {
+	kind: "compaction";
+	id: string;
+	at?: number;
 	parentToolUseId: string | null;
 }
 export interface ToolItem {
@@ -115,6 +122,7 @@ export type TimelineItem =
 	| UserTextItem
 	| AssistantTextItem
 	| ThinkingItem
+	| CompactionItem
 	| ToolItem
 	| NoticeItem
 	| ResultItem;
@@ -225,6 +233,7 @@ export interface DraftBlock {
 
 export interface SessionTimeline {
 	turnRecovery?: ClaudeTurnRecovery;
+	compacting?: boolean;
 	/** Wall-clock start of the current turn, including any steering messages. */
 	workingSince?: number;
 	usageRecovery?: import("../usage-recovery").UsageRecoveryState | null;
@@ -669,6 +678,7 @@ function stopTurn(
 	return {
 		...state,
 		status: "idle",
+		compacting: undefined,
 		workingSince: undefined,
 		drafts: [],
 		permissions: [],
@@ -696,7 +706,12 @@ export function applyEvent(
 				usageRecovery: event.recovery,
 				turnRecovery: undefined,
 				...(event.recovery
-					? { status: "error" as const, drafts: [], workingSince: undefined }
+					? {
+							status: "error" as const,
+							drafts: [],
+							workingSince: undefined,
+							compacting: undefined,
+						}
 					: {}),
 			};
 		case "local_permissions":
@@ -724,6 +739,7 @@ export function applyEvent(
 						...state,
 						drafts: [],
 						permissions: [],
+						compacting: undefined,
 						workingSince: undefined,
 						turnRecovery: {
 							...previous,
@@ -738,6 +754,7 @@ export function applyEvent(
 				...(event.fatal
 					? {
 							status: "error" as const,
+							compacting: undefined,
 							workingSince: undefined,
 							drafts: [],
 							permissions: [],
@@ -763,6 +780,40 @@ export function applyEvent(
 			};
 
 		case "system": {
+			if (isCompactionStatus(event)) {
+				if (event.status !== "compacting" || event.compact_result)
+					return state.compacting ? { ...state, compacting: undefined } : state;
+				if (state.compacting || state.usageRecovery) return state;
+				return {
+					...state,
+					status: "streaming",
+					compacting: true,
+					workingSince: state.workingSince ?? parseEventTime(event.timestamp),
+				};
+			}
+			if (event.subtype === "compact_boundary") {
+				// Disk restore and the live replay buffer can contain the same boundary.
+				const compacting = event.parent_tool_use_id
+					? state.compacting
+					: undefined;
+				if (!event.uuid || state.items.some((item) => item.id === event.uuid))
+					return compacting === state.compacting
+						? state
+						: { ...state, compacting };
+				return {
+					...state,
+					compacting,
+					items: [
+						...state.items,
+						{
+							kind: "compaction",
+							id: event.uuid,
+							at: parseEventTime(event.timestamp),
+							parentToolUseId: event.parent_tool_use_id ?? null,
+						},
+					],
+				};
+			}
 			if (event.subtype !== "init") return state;
 			// An init means a live process said hello, which clears a previous
 			// failure: restarting a dead session must not leave it looking dead.
@@ -778,6 +829,7 @@ export function applyEvent(
 				// must stop measuring deltas against the old one. `costUsd` itself is
 				// deliberately untouched — that is the number this fixes.
 				costUsdThisRun: 0,
+				compacting: undefined,
 				turnRecovery:
 					state.turnRecovery?.kind === "interrupted"
 						? state.turnRecovery
@@ -871,6 +923,8 @@ export function applyEvent(
 			return {
 				...state,
 				status: state.usageRecovery || needsSignIn ? "error" : "streaming",
+				compacting:
+					state.usageRecovery || needsSignIn ? undefined : state.compacting,
 				workingSince:
 					state.usageRecovery || needsSignIn
 						? undefined
@@ -1029,6 +1083,7 @@ export function applyEvent(
 						? "error"
 						: "done",
 				workingSince: undefined,
+				compacting: undefined,
 				drafts: [],
 				...settledUsage,
 				turnRecovery:
@@ -1080,7 +1135,13 @@ export function buildTimeline(events: ClaudeStreamEvent[]): SessionTimeline {
  */
 export function settled(state: SessionTimeline): SessionTimeline {
 	if (state.status === "idle" && state.drafts.length === 0) return state;
-	return { ...state, status: "idle", workingSince: undefined, drafts: [] };
+	return {
+		...state,
+		status: "idle",
+		workingSince: undefined,
+		compacting: undefined,
+		drafts: [],
+	};
 }
 
 /**

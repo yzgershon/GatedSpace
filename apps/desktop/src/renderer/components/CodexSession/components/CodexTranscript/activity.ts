@@ -58,6 +58,14 @@ export function transcriptTurns(state?: CodexSessionState): TranscriptTurn[] {
 
 /** Describe observable work, without exposing or inventing private reasoning. */
 export function activeWorkLabel(turn: TranscriptTurn): string {
+	if (
+		turn.work.some(
+			(item) =>
+				item.activityType === "contextCompaction" &&
+				item.status === "inProgress",
+		)
+	)
+		return "Compacting";
 	const current = turn.work.findLast(
 		(item) => item.kind === "activity" && item.status === "inProgress",
 	);
@@ -94,6 +102,11 @@ export function activityKind(item: CodexItem) {
 
 export function activityLabel(item: CodexItem, running = false): string {
 	switch (activityKind(item)) {
+		case "contextCompaction":
+			if (running) return "Compacting";
+			return item.status === "interrupted" || item.status === "failed"
+				? "Context compaction"
+				: item.title;
 		case "commandExecution":
 			return `${running ? "Running" : "Ran"} ${displayCommand(item.command || item.title || "command")}`;
 		case "fileChange": {

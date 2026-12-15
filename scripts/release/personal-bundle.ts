@@ -79,6 +79,8 @@ export const REQUIRED_MARKERS: readonly string[] = [
 	"Computer approved",
 	"Usage limit reached",
 	"hasModelSpecificWeek",
+	"get_usage",
+	"rate_limits_available",
 	"all_models",
 	"Response stopped",
 	"Claude session recovery",

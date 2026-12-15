@@ -74,6 +74,7 @@ export const AGENT_MODEL_SUPPORT: readonly AgentModelSupport[] = [
 		presetId: "codex",
 		modelFlag: "--model",
 		models: [
+			{ id: "gpt-6.3-astra", label: "Astra 6.3" },
 			{ id: "gpt-6-astra", label: "GPT-6 Astra" },
 			{ id: "gpt-5.6-sol", label: "GPT-5.6 Sol" },
 			{ id: "gpt-5.6-terra", label: "GPT-5.6 Terra" },

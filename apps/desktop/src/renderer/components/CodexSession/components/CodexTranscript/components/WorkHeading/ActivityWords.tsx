@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useState } from "react";
 
 const variations: Record<string, string[]> = {
+	Compacting: ["Compacting"],
 	Thinking: ["Thinking", "Considering", "Working"],
 	"Running commands": ["Running commands", "Executing", "Working"],
 };
@@ -17,12 +18,16 @@ export function ActivityWords({
 	const [index, setIndex] = useState(0);
 	const reduced = useReducedMotion();
 	const words = variations[label] ?? [label, "Working", label];
+	const count = words.length;
 	const moving = animate && !reduced;
 	useEffect(() => {
-		if (!moving) return;
-		const timer = window.setInterval(() => setIndex((i) => (i + 1) % 3), 3400);
+		if (!moving || count < 2) return;
+		const timer = window.setInterval(
+			() => setIndex((i) => (i + 1) % count),
+			3400,
+		);
 		return () => window.clearInterval(timer);
-	}, [moving]);
+	}, [moving, count]);
 	return (
 		<span
 			className="codex-activity-words"

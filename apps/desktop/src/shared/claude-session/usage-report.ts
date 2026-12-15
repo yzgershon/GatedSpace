@@ -1,22 +1,10 @@
-/**
- * Parse the CLI's `/usage` reply into something renderable.
- *
- * `/usage` is answered LOCALLY — a probe against the real binary came back
- * `turns=0 cost=0` — so asking for it costs nothing and touches no API. That's
- * what makes it safe to refresh automatically, and it's the only local source of
- * true subscription percentages for an account that hasn't rendered a status
- * line (a headless session pane never does, which is why an account used only
- * through the pane reads 0%).
- *
- * The grammar below was written against verbatim captured output, not from
- * memory. Every field is optional: the wording differs for API-key auth, and a
- * missing line should degrade to "unknown" rather than throw away the reply.
- */
-
+/** Legacy /usage text and the native CLI's structured get_usage response. */
 export interface UsageWindow {
 	usedPercent: number;
 	/** Verbatim, e.g. "Jul 25, 5am (America/New_York)" — already localised. */
 	resetsAt: string;
+	/** Exact reset from get_usage, before local display formatting. */
+	resetEpoch?: number | null;
 }
 
 export interface UsageActivity {
@@ -44,7 +32,7 @@ export interface UsageReport {
 
 /** "Current session: 41% used · resets Jul 25, 5am (America/New_York)" */
 const WINDOW_RE =
-	/^Current (session|week)\b([^:]*):\s*(\d+)%\s*used\s*·\s*resets\s+(.+)$/i;
+	/^Current (session|week)\b([^:]*):\s*(\d+(?:\.\d+)?)%\s*used(?:\s*[·•]\s*resets\s+(.+))?$/i;
 
 /** "Last 24h · 879 requests · 16 sessions" */
 const ACTIVITY_RE =
@@ -80,11 +68,13 @@ export function parseUsageReport(text: string): UsageReport {
 		if (window) {
 			const [, period, qualifier, percent, reset] = window;
 			const parsed: UsageWindow = {
-				usedPercent: toInt(percent ?? "0"),
+				usedPercent: Number(percent),
 				resetsAt: (reset ?? "").trim(),
 			};
+			if (parsed.usedPercent > 100) continue;
 			const scope = qualifier?.trim() ?? "";
 			if (period?.toLowerCase() === "session") {
+				if (scope && !/^\(\s*all\s+models\s*\)$/i.test(scope)) continue;
 				report.session = parsed;
 			} else if (/^\(\s*all\s+models\s*\)$/i.test(scope)) {
 				report.week = parsed;
@@ -220,7 +210,10 @@ export function toQuotaSnapshot(
 		// The localised phrase, kept verbatim — it's what gets shown when the
 		// epoch below can't be resolved.
 		resets_label: source.resetsAt,
-		resets_at: parseResetLabel(source.resetsAt, now, timeZone),
+		resets_at:
+			source.resetEpoch !== undefined
+				? source.resetEpoch
+				: parseResetLabel(source.resetsAt, now, timeZone),
 	});
 	return {
 		five_hour: report.session ? window(report.session) : null,
@@ -233,4 +226,72 @@ export interface QuotaSnapshotWindow {
 	used_percentage: number;
 	resets_label: string;
 	resets_at: number | null;
+}
+
+/** Claude's get_usage reports percentages (0–100), not fractional utilization. */
+export function parsePlanUsage(value: unknown): UsageReport | null {
+	if (
+		!value ||
+		typeof value !== "object" ||
+		!("rate_limits" in value) ||
+		("rate_limits_available" in value && value.rate_limits_available === false)
+	)
+		return null;
+	const limits = value.rate_limits;
+	if (!limits || typeof limits !== "object") return null;
+	const window = (key: "five_hour" | "seven_day"): UsageWindow | null => {
+		const source = (limits as Record<string, unknown>)[key];
+		if (!source || typeof source !== "object" || !("utilization" in source))
+			return null;
+		const used = source.utilization;
+		if (
+			typeof used !== "number" ||
+			!Number.isFinite(used) ||
+			used < 0 ||
+			used > 100
+		)
+			return null;
+		const reset = "resets_at" in source ? source.resets_at : null;
+		const ms = typeof reset === "string" ? Date.parse(reset) : NaN;
+		const resetEpoch = Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+		return {
+			usedPercent: used,
+			resetEpoch,
+			resetsAt:
+				resetEpoch === null
+					? ""
+					: new Date(ms).toLocaleString(undefined, {
+							month: "short",
+							day: "numeric",
+							hour: "numeric",
+							minute: "2-digit",
+						}),
+		};
+	};
+	const session = window("five_hour");
+	const week = window("seven_day");
+	if (!session && !week) return null;
+	// The slash-command panel also consumes the human-readable form.
+	const lines: string[] = [];
+	const row = (name: string, w: UsageWindow) => {
+		lines.push(
+			name +
+				": " +
+				w.usedPercent +
+				"% used" +
+				(w.resetsAt ? ` · resets ${w.resetsAt}` : ""),
+		);
+	};
+	if (session) row("Current session", session);
+	if (week) row("Current week (all models)", week);
+	return {
+		session,
+		week,
+		headline: "",
+		activity: [],
+		raw: lines.join("\n"),
+		hasModelSpecificWeek: Object.keys(limits).some((k) =>
+			k.startsWith("seven_day_"),
+		),
+	};
 }

@@ -1,5 +1,6 @@
 import {
 	FileText,
+	FoldVertical,
 	Globe,
 	ListChecks,
 	Pencil,
@@ -12,7 +13,11 @@ import type { ReactNode } from "react";
 import { ActivityDetails } from "renderer/components/CodexSession/components/CodexTranscript/components/ActivityDetails/ActivityDetails";
 import { ActivityDisclosure } from "renderer/components/SessionConversation/ActivityDisclosure";
 import { MessageTime } from "renderer/components/SessionConversation/ConversationMessage";
-import type { ThinkingItem, ToolItem } from "shared/claude-session/timeline";
+import type {
+	CompactionItem,
+	ThinkingItem,
+	ToolItem,
+} from "shared/claude-session/timeline";
 import { displayCommand } from "shared/codex-session/command";
 import { claudeActivityType } from "./tool-folding";
 
@@ -93,10 +98,24 @@ export function ClaudeActivityRow({
 	active,
 	children,
 }: {
-	item: ToolItem | ThinkingItem;
+	item: ToolItem | ThinkingItem | CompactionItem;
 	active: boolean;
 	children?: ReactNode;
 }) {
+	if (item.kind === "compaction")
+		return (
+			<ActivityDisclosure
+				icon={FoldVertical}
+				label="Conversation compacted"
+				running={false}
+				meta={item.at !== undefined && <MessageTime at={item.at} />}
+			>
+				<p className="px-3 py-2 text-sm text-muted-foreground">
+					Claude summarized the earlier conversation to make room for new
+					messages.
+				</p>
+			</ActivityDisclosure>
+		);
 	if (item.kind === "thinking") {
 		if (!item.text.trim()) return null;
 		return (

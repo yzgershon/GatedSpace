@@ -80,4 +80,20 @@ describe("isSyntheticUserTurn", () => {
 			}),
 		).toBe(false);
 	});
+
+	it("recognizes synthetic replay text blocks and preserves tool results", () => {
+		const text = { type: "text", text: "The earlier context" };
+		expect(
+			isSyntheticUserTurn({ isSynthetic: true, message: { content: [text] } }),
+		).toBe(true);
+		expect(isSyntheticUserTurn({ message: { content: [text] } })).toBe(false);
+		expect(
+			isSyntheticUserTurn({
+				isSynthetic: true,
+				message: {
+					content: [{ type: "tool_result", tool_use_id: "r", content: "ok" }],
+				},
+			}),
+		).toBe(false);
+	});
 });

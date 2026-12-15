@@ -31,7 +31,7 @@ export function TurnActivity({
 		<WorkHeading
 			active={turn.active}
 			waiting={waiting}
-			label={activeWorkLabel(turn)}
+			label={turn.active ? activeWorkLabel(turn) : ""}
 			messageCount={turn.work.length}
 			timing={turn.timing}
 			open={open}

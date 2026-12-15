@@ -62,7 +62,10 @@ export const createUsageRouter = () => {
 			)
 			.mutation(async ({ input }) => {
 				if (input?.configDir) {
-					return refreshProfileUsage(input.configDir, { force: input.force });
+					return refreshProfileUsage(input.configDir, {
+						force: input.force,
+						preferText: input.force,
+					});
 				}
 				if (input?.all) {
 					await refreshAllProfileUsage(input.force);
@@ -73,7 +76,10 @@ export const createUsageRouter = () => {
 					(profile) => profile.id === state.activeProfileId,
 				);
 				if (!active) return null;
-				return refreshProfileUsage(active.configDir, { force: input?.force });
+				return refreshProfileUsage(active.configDir, {
+					force: input?.force,
+					preferText: input?.force,
+				});
 			}),
 		/**
 		 * One named account's limits, for a pane that is not on the default.

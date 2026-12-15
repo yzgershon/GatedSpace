@@ -39,6 +39,7 @@ interface RawUserRecord {
 	isMeta?: unknown;
 	isVisibleInTranscriptOnly?: unknown;
 	isCompactSummary?: unknown;
+	isSynthetic?: unknown;
 }
 
 export function isSyntheticUserTurn(raw: RawUserRecord): boolean {
@@ -55,6 +56,15 @@ export function isSyntheticUserTurn(raw: RawUserRecord): boolean {
 	}
 
 	const content = (raw.message as { content?: unknown } | undefined)?.content;
+	// The live CLI replays its compaction handoff with isSynthetic, while the
+	// JSONL records isCompactSummary. A real prompt can quote the same text.
+	if (
+		raw.isSynthetic === true &&
+		(typeof content === "string" ||
+			(Array.isArray(content) &&
+				content.every((block) => block?.type === "text")))
+	)
+		return true;
 	if (typeof content !== "string") return false;
 	const head = content.trimStart();
 	return SYNTHETIC_PREFIXES.some((prefix) => head.startsWith(prefix));

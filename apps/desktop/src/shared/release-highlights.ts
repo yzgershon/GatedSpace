@@ -396,6 +396,44 @@ export const RELEASE_HIGHLIGHTS = [
 			},
 		],
 	},
+	{
+		version: "1.18.77",
+		title: "Reliable Ollama tabs",
+		changes: [
+			{
+				title: "Open Ollama and pick up where you left off",
+				detail:
+					"Ollama connects to the desktop when you open or restore its tab. If a pane fails to load, you can retry or close it and keep working in your other sessions.",
+			},
+			{
+				title: "See when context is compacting",
+				detail:
+					"Claude and Codex show Compacting in their live activity. You can expand the activity later to see when it happened.",
+			},
+		],
+	},
+	{
+		version: "1.18.78",
+		title: "Astra 6.3 in Codex",
+		changes: [
+			{
+				title: "Start new panes with Astra 6.3",
+				detail:
+					"New Codex panes use Astra 6.3 when your account offers it. Reopening a conversation keeps the model you chose for it.",
+			},
+		],
+	},
+	{
+		version: "1.18.79",
+		title: "Claude usage in the sidebar",
+		changes: [
+			{
+				title: "A clearer usage meter",
+				detail:
+					"The sidebar refreshes Claude usage as you work. When the five-hour reading expires, it shows the weekly total if available. An expired reading no longer appears as 0%.",
+			},
+		],
+	},
 ] as const;
 
 function versionParts(version: string): number[] | null {

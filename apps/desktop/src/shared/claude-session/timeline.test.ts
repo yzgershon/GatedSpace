@@ -17,6 +17,63 @@ import {
 const PLANS_DIR = join(import.meta.dir, "../../../plans");
 const TOOLS_SAMPLE = "20260724-claude-code-stream-tools-sample.jsonl";
 
+test("a compaction boundary, stop, failure or settled history clears the live label", () => {
+	const compacting = applyEvent(emptyTimeline(), {
+		type: "system",
+		subtype: "status",
+		status: "compacting",
+		timestamp: new Date(1000).toISOString(),
+		uuid: "start",
+		session_id: "pane",
+	});
+	expect(compacting).toMatchObject({
+		workingSince: 1000,
+		status: "streaming",
+		compacting: true,
+	});
+	const boundary = {
+		type: "system",
+		subtype: "compact_boundary",
+		uuid: "boundary",
+		session_id: "pane",
+	} as const;
+	const nested = applyEvent(compacting, {
+		...boundary,
+		parent_tool_use_id: "child",
+	});
+	expect(nested.compacting).toBe(true);
+	expect(groupSubagents(nested.items).groups.get("child")?.[0].kind).toBe(
+		"compaction",
+	);
+	expect(applyEvent(compacting, boundary).compacting).toBeFalsy();
+	expect(settled(compacting).compacting).toBeFalsy();
+	for (const event of [
+		{
+			type: "system",
+			subtype: "status",
+			status: null,
+			compact_result: "failed",
+		},
+		{
+			type: "user",
+			message: {
+				content: [{ type: "text", text: "[Request interrupted by user]" }],
+			},
+		},
+		{ type: "result", is_error: true, result: "Connection lost" },
+		{ type: "local_notice", id: "exit", text: "CLI exited", fatal: true },
+	]) {
+		const parsed = parseStreamLine(JSON.stringify(event));
+		if (!parsed) throw new Error("Missing test event");
+		const stopped = applyEvent(compacting, parsed);
+		expect(stopped.compacting).toBeFalsy();
+		expect(stopped.items.some((item) => item.kind === "compaction")).toBe(
+			false,
+		);
+		expect(withUserMessage(stopped, "next", "Go on").compacting).toBeFalsy();
+	}
+});
+
 function loadEvents(file: string): ClaudeStreamEvent[] {
 	return readFileSync(join(PLANS_DIR, file), "utf-8")
 		.split("\n")

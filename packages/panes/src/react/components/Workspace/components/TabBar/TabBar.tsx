@@ -58,6 +58,7 @@ function AddTabButton<_TData>({
 }) {
 	const button = (
 		<Button
+			aria-label="New tab"
 			className="size-7 rounded-md border border-border/60 bg-muted/30 px-1 text-muted-foreground shadow-none hover:bg-accent/60 hover:text-foreground"
 			size="icon"
 			type="button"

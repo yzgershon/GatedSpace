@@ -1,36 +1,18 @@
-/**
- * Ask a Claude profile for its real usage numbers, and persist them.
- *
- * Why this exists: the usage panel reads `<configDir>/cache/rate-limits.json`,
- * which is written by the CLI's STATUS LINE. A status line only renders in a
- * terminal, and the session pane is headless — so an account used only through
- * the pane never writes that file and reads 0% forever. That was the whole bug.
- *
- * `/usage` is answered locally by a one-shot process (`turns=0 cost=0`, probed
- * against the real binary), so this asks for it directly. It is NOT polling: no
- * request leaves the machine, which is the distinction the never-poll rule cares
- * about. It's still rate-limited below, because spawning a process per keystroke
- * would be silly for a number that moves slowly.
- */
+/** Profile-scoped Claude Code usage. The CLI owns authentication and plan access. */
 import { spawn } from "node:child_process";
-import {
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { listClaudeProfiles } from "main/lib/claude-profile";
 import {
+	parsePlanUsage,
 	parseUsageReport,
 	toQuotaSnapshot,
 	type UsageReport,
 } from "shared/claude-session/usage-report";
 import { latestQuotaReset, resetEpochMs } from "shared/usage-recovery";
 import { resolveUsageWindow } from "shared/usage-window";
-import { resolveExecutable } from "./resolve-executable";
+import { resolveNativeClaude } from "./resolve-native";
 
 /** A one-shot local command; if it hasn't answered by now it never will. */
 const TIMEOUT_MS = 30_000;
@@ -39,126 +21,121 @@ const MIN_INTERVAL_MS = 60_000;
 
 const lastRun = new Map<string, number>();
 
-/**
- * Delete the transcript the probe just wrote.
- *
- * Every one-shot leaves `<configDir>/projects/<encoded-cwd>/<sessionId>.jsonl`
- * behind, holding nothing but the `/usage` bookkeeping. At one refresh per
- * account every ten minutes that's several hundred files a day accumulating in
- * the user's Claude data forever — a mess this feature would be creating, so
- * this feature cleans it up.
- *
- * Scoped as tightly as it can be: only a file named for the session id THIS
- * process just reported, found by scanning rather than by re-deriving the cwd
- * encoding (which would silently target the wrong path the day it changes).
- */
-function removeProbeTranscript(configDir: string, sessionId: string): void {
-	// A stray id would make this a delete-by-pattern over the user's transcripts.
-	if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return;
-	const projects = join(configDir, "projects");
-	try {
-		for (const entry of readdirSync(projects)) {
-			const candidate = join(projects, entry, `${sessionId}.jsonl`);
-			if (!existsSync(candidate)) continue;
-			rmSync(candidate, { force: true });
-			return;
+const inFlight = new Map<string, Promise<UsageReport | null>>();
+const pending = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** Ignore hooks, uncorrelated replies and token costs. Only plan windows measure quota. */
+export function parseUsageResponse(
+	out: string,
+	requestId?: string,
+): UsageReport | null {
+	let text: string | undefined;
+	for (const line of out.split("\n")) {
+		if (!line.trim()) continue;
+		try {
+			const event = JSON.parse(line);
+			if (
+				requestId &&
+				event?.type === "control_response" &&
+				event.response?.request_id === requestId &&
+				event.response.subtype === "success"
+			) {
+				return parsePlanUsage(event.response.response);
+			}
+			if (
+				!requestId &&
+				event?.type === "result" &&
+				!event.is_error &&
+				typeof event.result === "string"
+			)
+				text = event.result;
+		} catch {
+			/* A non-JSON line does not invalidate a later response. */
 		}
-	} catch {
-		// No projects dir, or no permission — the file staying is not worth an error.
 	}
+	return text ? parseUsageReport(text) : null;
 }
 
-/** Run `/usage` against one profile and return its parsed reply. */
-function runUsage(configDir: string): Promise<UsageReport | null> {
+/** Use the same native executable and account as the pane, including Windows npm installs. */
+function probeUsage(
+	configDir: string,
+	structured: boolean,
+): Promise<UsageReport | null> {
 	return new Promise((resolve) => {
-		let settled = false;
-		const done = (value: UsageReport | null) => {
-			if (settled) return;
-			settled = true;
-			resolve(value);
-		};
-
+		const requestId = structured ? randomUUID() : undefined;
+		const input = requestId
+			? {
+					type: "control_request",
+					request_id: requestId,
+					request: { subtype: "get_usage" },
+				}
+			: {
+					type: "user",
+					message: {
+						role: "user",
+						content: [{ type: "text", text: "/usage" }],
+					},
+				};
 		let child: ReturnType<typeof spawn>;
 		try {
-			const { command, needsShell } = resolveExecutable("claude");
+			const cli = resolveNativeClaude();
 			child = spawn(
-				command,
+				cli.command,
 				[
+					...cli.args,
 					"--print",
 					"--input-format",
 					"stream-json",
 					"--output-format",
 					"stream-json",
 					"--verbose",
+					"--no-session-persistence",
 				],
 				{
 					stdio: ["pipe", "pipe", "ignore"],
-					shell: needsShell,
-					// `claude` on Windows is a .cmd shim, so `shell: true` routes this
-					// through cmd.exe — and a GUI process spawning a console child gets
-					// a console ALLOCATED for it, i.e. a visible window. This ticker
-					// fires once at launch per account, so without this a launch
-					// flashed a console box for every signed-in profile.
+					shell: false,
 					windowsHide: true,
-					env: { ...process.env, CLAUDE_CONFIG_DIR: configDir },
+					env: { ...process.env, ...cli.env, CLAUDE_CONFIG_DIR: configDir },
 				},
 			);
 		} catch {
-			// No claude on PATH is a normal state on a fresh machine, not an error
-			// worth surfacing from a background refresh.
-			done(null);
+			resolve(null);
 			return;
 		}
-
 		const timer = setTimeout(() => {
-			child.kill("SIGTERM");
-			done(null);
+			child.kill();
+			resolve(null);
 		}, TIMEOUT_MS);
-
 		let out = "";
-		child.stdout?.on("data", (chunk: Buffer) => {
-			out += chunk.toString();
+		child.stdout?.setEncoding("utf8");
+		child.stdout?.on("data", (chunk: string) => {
+			out += chunk;
 		});
 		child.on("error", () => {
 			clearTimeout(timer);
-			done(null);
+			resolve(null);
 		});
 		child.on("close", () => {
 			clearTimeout(timer);
-			// The reply arrives on the `result` event; take the last one, since a
-			// stray assistant block could otherwise win.
-			let text: string | null = null;
-			let sessionId: string | null = null;
-			for (const line of out.split("\n")) {
-				if (!line.trim()) continue;
-				try {
-					const event = JSON.parse(line) as {
-						type?: string;
-						result?: unknown;
-						session_id?: unknown;
-					};
-					if (typeof event.session_id === "string") {
-						sessionId = event.session_id;
-					}
-					if (event.type === "result" && typeof event.result === "string") {
-						text = event.result;
-					}
-				} catch {
-					// Partial or non-JSON line; the next one may still be good.
-				}
-			}
-			if (sessionId) removeProbeTranscript(configDir, sessionId);
-			done(text ? parseUsageReport(text) : null);
+			resolve(parseUsageResponse(out, requestId));
 		});
-
-		child.stdin?.write(
-			`${JSON.stringify({
-				type: "user",
-				message: { role: "user", content: [{ type: "text", text: "/usage" }] },
-			})}\n`,
-		);
-		child.stdin?.end();
+		child.stdin?.on("error", () => resolve(null));
+		child.stdin?.end(`${JSON.stringify(input)}\n`);
 	});
+}
+
+async function runUsage(
+	configDir: string,
+	preferText: boolean,
+): Promise<UsageReport | null> {
+	// A manual /usage also asks for the CLI's activity breakdown. Keep it when provided.
+	if (preferText) {
+		const text = await probeUsage(configDir, false);
+		if (text?.session || text?.week) return text;
+		return (await probeUsage(configDir, true)) ?? text;
+	}
+	// Older versions have only the slash command.
+	return (await probeUsage(configDir, true)) ?? probeUsage(configDir, false);
 }
 
 /** Older text snapshots wrote a reset label even when the week belonged to one model. */
@@ -191,6 +168,9 @@ export function persistProfileUsage(
 		} catch {
 			// No prior file is the common case — that's the bug being fixed.
 		}
+		// A slow probe must not overwrite a more recent status line from a live turn.
+		if (typeof existing.updatedAt === "number" && existing.updatedAt > now)
+			return;
 		const merge = (key: "five_hour" | "seven_day", next: unknown) => {
 			if (!next) return existing[key];
 			const prior = existing[key];
@@ -236,18 +216,42 @@ export function persistProfileUsage(
  */
 export async function refreshProfileUsage(
 	configDir: string,
-	options: { force?: boolean; now?: number } = {},
+	options: { force?: boolean; now?: number; preferText?: boolean } = {},
 ): Promise<UsageReport | null> {
 	const now = options.now ?? Date.now();
+	const active = inFlight.get(configDir);
+	if (active) return active;
 	const previous = lastRun.get(configDir);
 	if (!options.force && previous && now - previous < MIN_INTERVAL_MS) {
 		return null;
 	}
 	lastRun.set(configDir, now);
 
-	const report = await runUsage(configDir);
-	if (report) persistProfileUsage(configDir, report, now);
-	return report;
+	clearTimeout(pending.get(configDir));
+	pending.delete(configDir);
+	const task = runUsage(configDir, options.preferText ?? false)
+		.then((report) => {
+			if (report) persistProfileUsage(configDir, report, now);
+			return report;
+		})
+		.finally(() => inFlight.delete(configDir));
+	inFlight.set(configDir, task);
+	return task;
+}
+
+/** Keep the last refresh after short turns, even when the pane has since unmounted. */
+export function scheduleProfileUsageRefresh(configDir: string) {
+	if (pending.has(configDir)) return;
+	const delay = Math.max(
+		0,
+		(lastRun.get(configDir) ?? 0) + MIN_INTERVAL_MS - Date.now(),
+	);
+	const timer = setTimeout(() => {
+		pending.delete(configDir);
+		void refreshProfileUsage(configDir).catch(() => null);
+	}, delay);
+	timer.unref?.();
+	pending.set(configDir, timer);
 }
 
 export interface ProfileLimits {
@@ -342,19 +346,7 @@ const TICK_INTERVAL_MS = 10 * 60_000;
 let ticker: ReturnType<typeof setInterval> | null = null;
 let tickInFlight = false;
 
-/**
- * Keep every account's numbers current for as long as GatedSpace is open.
- *
- * Without this, a snapshot is only rewritten when a turn settles in a session
- * pane on that account or a terminal renders a status line. So an account you
- * aren't actively using freezes — and worse, it freezes CONFIDENTLY: the stored
- * percentage outlives the window it described, leaving the panel showing a full
- * five-hour bar for a window that reset hours ago.
- *
- * Every tick asks the CLI, which answers `/usage` locally (`turns=0 cost=0`,
- * probed against the real binary) — no request leaves the machine, so this is
- * not the API polling the never-poll rule is about.
- */
+/** Refresh idle accounts through Claude Code. Sidebar polling itself only reads disk. */
 export function startUsageRefreshTicker(): void {
 	if (ticker) return;
 
@@ -378,6 +370,8 @@ export function startUsageRefreshTicker(): void {
 }
 
 export function stopUsageRefreshTicker(): void {
+	for (const timer of pending.values()) clearTimeout(timer);
+	pending.clear();
 	if (!ticker) return;
 	clearInterval(ticker);
 	ticker = null;

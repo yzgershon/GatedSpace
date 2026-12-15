@@ -19,6 +19,7 @@ class FakeTransport extends CodexTransport {
 	sendGate?: Promise<void>;
 	active = false;
 	models62 = false;
+	astra63?: "visible" | "hidden";
 	historyEntries?: unknown[];
 	historyFailureCursor?: string;
 	steerFailure?: () => void;
@@ -62,6 +63,16 @@ class FakeTransport extends CodexTransport {
 							{ reasoningEffort: "xhigh" },
 						],
 					},
+					...(this.astra63
+						? [
+								{
+									model: "gpt-6.3-astra",
+									hidden: this.astra63 === "hidden",
+									defaultReasoningEffort: "medium",
+									supportedReasoningEfforts: [{ reasoningEffort: "xhigh" }],
+								},
+							]
+						: []),
 				],
 			};
 		if (
@@ -152,6 +163,38 @@ const fixture = () => {
 	return { manager, transport, names };
 };
 
+test("compaction starts and settles a single activity in its own turn", async () => {
+	const { manager, transport } = fixture();
+	const key = "compact-pane";
+	await manager.start({ key, cwd: "/workspace" });
+	await manager.command(key, "compact");
+	const params = { threadId: "original-id", turnId: "compact-turn" };
+	const item = { id: "cut", type: "contextCompaction" };
+	const notify = (method: string, fields: object) =>
+		transport.emit("notification", {
+			method,
+			params: { ...params, ...fields },
+		});
+	const activity = () =>
+		manager.get(key)?.items.filter((entry) => entry.id === item.id);
+	notify("turn/started", { turn: { id: params.turnId } });
+	notify("item/started", { item });
+	expect(activity()?.[0]).toMatchObject({
+		status: "inProgress",
+		activityType: "contextCompaction",
+	});
+	notify("thread/compacted", { turnId: "previous-turn" });
+	expect(activity()?.[0].status).toBe("inProgress");
+	notify("thread/compacted", {});
+	expect(activity()?.[0].status).toBe("completed");
+	notify("item/completed", { item });
+	notify("turn/completed", {
+		turn: { id: params.turnId, status: "completed" },
+	});
+	expect(activity()).toHaveLength(1);
+	expect(manager.get(key)?.status).toBe("idle");
+});
+
 test("refresh discovers GPT-6.2 from the native catalog without hardcoded effort levels", async () => {
 	const { manager, transport } = fixture();
 	expect((await manager.models()).some((m) => m.id === "gpt-6.2-astra")).toBe(
@@ -166,6 +209,21 @@ test("refresh discovers GPT-6.2 from the native catalog without hardcoded effort
 			efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
 		});
 	}
+});
+
+test.each([
+	["visible", undefined, "gpt-6.3-astra"],
+	["hidden", undefined, "gpt-6-astra"],
+	["visible", "gpt-6.2-sol", "gpt-6.2-sol"],
+] as const)("new pane with Astra 6.3 %s and model %s starts on %s", async (visibility, model, expected) => {
+	const { manager, transport } = fixture();
+	transport.models62 = true;
+	transport.astra63 = visibility;
+	const state = await manager.start({ key: "new", cwd: "/workspace", model });
+	expect(state.model).toBe(expected);
+	expect(
+		transport.calls.find((c) => c.method === "thread/start")?.params.model,
+	).toBe(expected);
 });
 
 test.each([
@@ -217,6 +275,7 @@ test.each([
 
 test("a resumed conversation without an explicit model does not inherit the new-thread fallback", async () => {
 	const { manager, transport } = fixture();
+	transport.astra63 = "visible";
 	await manager.start({
 		key: "no-preferences",
 		cwd: "/workspace",

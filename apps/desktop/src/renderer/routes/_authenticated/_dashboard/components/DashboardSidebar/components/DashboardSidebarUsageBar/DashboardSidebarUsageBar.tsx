@@ -1,36 +1,18 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from "@superset/ui/tooltip";
+import { cn } from "@superset/ui/utils";
 import { useSyncExternalStore } from "react";
 import { useCodexAccountUsage } from "renderer/components/ClaudeAccountSwap/useCodexAccounts";
 import {
 	getCodexSession,
 	subscribeCodexSession,
 } from "renderer/lib/codex-session/store";
+import { electronTrpc } from "renderer/lib/electron-trpc";
 import {
 	getSessionSnapshot,
 	subscribeSession,
 } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/hooks/usePaneRegistry/components/ClaudeSessionPane/sessionStore";
 import { useFocusedSession } from "renderer/stores/focused-session";
-/**
- * The five-hour limit, as a bracketed cell readout.
- *
- * Sits directly above the account row, and is deliberately the ONLY bar in the
- * sidebar footer. It answers the question worth asking before starting a long
- * turn — how much of this window is left — which the pane meta strip used to
- * carry over every pane and which was six items too many for a 28px strip.
- *
- * ACCOUNT-AWARE BY CONSTRUCTION. `usage.activeLimits` reads whichever Claude
- * profile is active and returns that profile's label with its windows, so
- * switching accounts switches this readout without anything here knowing that
- * accounts exist. The query refetches on focus rather than sitting on a long
- * stale time, because switching account is exactly the moment the number stops
- * being true.
- *
- * Renders NOTHING when the percentage is unknown. A "0%" that actually means
- * "we have not asked yet" is worse than a gap: it reads as good news.
- */
-
-import { Tooltip, TooltipContent, TooltipTrigger } from "@superset/ui/tooltip";
-import { cn } from "@superset/ui/utils";
-import { electronTrpc } from "renderer/lib/electron-trpc";
+import { claudeSidebarWindow } from "shared/usage-window";
 
 /** How many cells the readout is divided into. */
 const CELLS = 16;
@@ -137,14 +119,11 @@ export function DashboardSidebarUsageBar() {
 	const providerName = provider === "codex" ? "Codex" : "Claude";
 	const usageLabel = `${providerName}${accountLabel ? ` - ${accountLabel}` : ""}`;
 
-	const codexWindow = provider === "codex" ? codex.data?.limits?.window : null;
-	const percent =
+	const usageWindow =
 		provider === "codex"
-			? (codexWindow?.usedPercent ?? null)
-			: (limits?.fiveHourPercent ?? null);
-	const windowLabel = codexWindow?.label ?? "5h";
-	const windowDescription = codexWindow?.description ?? "5-hour window";
-	if (percent === null)
+			? codex.data?.limits?.window
+			: claudeSidebarWindow(limits);
+	if (!usageWindow)
 		return (
 			<output className="block px-2 py-2 text-xs text-muted-foreground">
 				{usageLabel} usage{" "}
@@ -160,10 +139,15 @@ export function DashboardSidebarUsageBar() {
 			</output>
 		);
 
+	const {
+		usedPercent: percent,
+		label: windowLabel,
+		description: windowDescription,
+		resets: resetLabel,
+	} = usageWindow;
+	const displayPercent = percent > 0 && percent < 1 ? "<1" : percent;
 	const tone = toneFor(percent);
 	const lit = Math.round((percent / 100) * CELLS);
-	const resetLabel =
-		provider === "codex" ? codexWindow?.resets : limits?.fiveHourResets;
 	const resets = resetLabel ? trimZone(resetLabel) : null;
 
 	return (
@@ -193,7 +177,7 @@ export function DashboardSidebarUsageBar() {
 							className="ml-auto text-[11.5px] tabular-nums tracking-normal"
 							style={{ color: "var(--gs-usage)" }}
 						>
-							{percent}%
+							{displayPercent}%
 						</span>
 					</div>
 
@@ -239,7 +223,7 @@ export function DashboardSidebarUsageBar() {
 			</TooltipTrigger>
 			<TooltipContent side="top">
 				{usageLabel} · {codex.data?.error ? "Last reported · " : ""}
-				{percent}% of the {windowDescription} used
+				{displayPercent}% of the {windowDescription} used
 				{windowLabel === "week" ||
 				limits?.weeklyPercent === null ||
 				limits?.weeklyPercent === undefined

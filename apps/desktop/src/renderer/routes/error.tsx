@@ -46,14 +46,16 @@ export function ErrorPage({ error, info }: ErrorComponentProps) {
 					<div className="flex flex-col items-center gap-2 text-center">
 						<h1 className="text-xl font-semibold">Something went wrong</h1>
 						<p className="text-sm text-muted-foreground">
-							Superset hit an unexpected error. Reload to try again.
+							GatedSpace couldn’t open this view.
 						</p>
 					</div>
 
 					<div className="flex items-center gap-3">
 						<Button onClick={() => window.location.reload()}>Reload</Button>
 						<Button variant="outline" asChild>
-							<Link to="/">Go home</Link>
+							<Link to="/v2-workspaces" replace>
+								Open workspace list
+							</Link>
 						</Button>
 					</div>
 

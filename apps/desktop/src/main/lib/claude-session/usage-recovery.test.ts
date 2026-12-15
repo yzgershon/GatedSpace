@@ -4,7 +4,10 @@ import {
 	type ClaudeStreamEvent,
 	parseLiveStreamLine,
 } from "../../../shared/claude-session/events";
-import { buildTimeline } from "../../../shared/claude-session/timeline";
+import {
+	applyEvent,
+	buildTimeline,
+} from "../../../shared/claude-session/timeline";
 import { USAGE_CONTINUE_MESSAGE } from "../../../shared/usage-recovery";
 import type { ClaudeSessionOptions, ClaudeSessionTransport } from "./transport";
 import * as usageRefresh from "./usage-refresh";
@@ -364,6 +367,82 @@ test("reattaching to two live Claude panes preserves each turn's clock through s
 	manager.send("pane", "New turn");
 	expect(replay("pane").workingSince).toBe(60_000);
 	expect(replay("other").workingSince).toBe(27_000);
+});
+
+test("compaction survives switching panes and the CLI handoff never becomes a prompt", () => {
+	const { manager, transport } = fixture();
+	using clock = spyOn(Date, "now").mockReturnValue(10_000);
+	let live = buildTimeline(manager.getBufferedEvents("pane"));
+	const delivered: string[] = [];
+	manager.on("event:pane", (event: ClaudeStreamEvent) => {
+		if (event.type === "user") delivered.push(event.uuid);
+		live = applyEvent(live, event);
+	});
+	const emit = (event: object) =>
+		transport.emit("event", parseLiveStreamLine(JSON.stringify(event), 20_000));
+	const replay = () => buildTimeline(manager.getBufferedEvents("pane"));
+	const summary =
+		"This session is being continued from a previous conversation that ran out of context.";
+	manager.send("pane", "Keep the original request");
+	clock.mockReturnValue(20_000);
+	emit({ type: "system", subtype: "status", status: "compacting" });
+	emit({
+		type: "system",
+		subtype: "status",
+		status: null,
+		permissionMode: "default",
+	});
+	emit({ type: "system", subtype: "status", status: "requesting" });
+	expect(live.compacting).toBe(true);
+	expect(replay()).toMatchObject({ compacting: true, workingSince: 10_000 });
+
+	emit({
+		type: "system",
+		subtype: "status",
+		status: null,
+		compact_result: "success",
+	});
+	const boundary = {
+		type: "system",
+		subtype: "compact_boundary",
+		uuid: "boundary",
+		compact_metadata: { trigger: "manual", pre_tokens: 22000 },
+	};
+	emit(boundary);
+	emit({
+		type: "user",
+		uuid: "handoff",
+		isReplay: true,
+		isSynthetic: true,
+		message: { role: "user", content: summary },
+	});
+	emit(boundary);
+	expect(live.compacting).toBeFalsy();
+	expect(live.items.map((item) => item.kind)).toEqual(["user", "compaction"]);
+	expect(live.items.at(-1)).toMatchObject({ id: "boundary", at: 20_000 });
+	expect(replay()).toEqual(live);
+	expect(manager.getBufferedEvents("pane")).not.toContainEqual(
+		expect.objectContaining({ uuid: "handoff" }),
+	);
+	// Someone can quote the exact same text. Even a replayed real prompt is theirs.
+	emit({
+		type: "user",
+		uuid: "genuine",
+		isReplay: true,
+		message: { content: summary },
+	});
+	expect(live.items.at(-1)).toMatchObject({ kind: "user", text: summary });
+	emit({
+		type: "user",
+		uuid: "stopped",
+		isSynthetic: true,
+		message: {
+			content: [{ type: "text", text: "[Request interrupted by user]" }],
+		},
+	});
+	expect(delivered).toEqual(["genuine", "stopped"]);
+	expect(live.turnRecovery?.kind).toBe("interrupted");
+	expect(replay().turnRecovery?.kind).toBe("interrupted");
 });
 
 test("a replay retains independent thought durations without buffering token deltas", () => {

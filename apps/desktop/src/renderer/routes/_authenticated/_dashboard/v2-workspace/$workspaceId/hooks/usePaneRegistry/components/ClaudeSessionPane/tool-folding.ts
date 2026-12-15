@@ -106,6 +106,7 @@ export function conversationItems(items: TimelineItem[]): TimelineItem[] {
 }
 
 export function claudeActivityType(item: TimelineItem): string | undefined {
+	if (item.kind === "compaction") return "contextCompaction";
 	if (item.kind === "thinking") return "reasoning";
 	if (item.kind !== "tool") return undefined;
 	switch (item.name) {

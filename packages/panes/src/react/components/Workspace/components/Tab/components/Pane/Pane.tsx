@@ -23,6 +23,7 @@ import { PaneContent } from "./components/PaneContent";
 import { PaneContextMenu } from "./components/PaneContextMenu";
 import { PANE_DRAG_TYPE, PaneHeader } from "./components/PaneHeader";
 import { PaneOverflowMenu } from "./components/PaneHeader/components/PaneOverflowMenu";
+import { PaneErrorBoundary } from "./PaneErrorBoundary";
 
 type PaneDropItem = { paneId: string } | { tabId: string; index: number };
 
@@ -69,7 +70,25 @@ function getDropPosition(
 	return dy > 0 ? "bottom" : "top";
 }
 
-export function Pane<TData>({
+export function Pane<TData>(props: PaneComponentProps<TData>) {
+	const { pane, store, registry } = props;
+	const close = useCallback(async () => {
+		const current = store.getState().getPane(pane.id);
+		if (!current) return;
+		const beforeClose = registry[current.pane.kind]?.onBeforeClose;
+		if (beforeClose && !(await beforeClose(current.pane))) return;
+		const latest = store.getState().getPane(pane.id);
+		if (latest)
+			store.getState().closePane({ tabId: latest.tabId, paneId: pane.id });
+	}, [store, pane.id, registry]);
+	return (
+		<PaneErrorBoundary key={pane.id} onClose={close}>
+			<PaneView {...props} onClose={close} />
+		</PaneErrorBoundary>
+	);
+}
+
+function PaneView<TData>({
 	store,
 	tab,
 	pane,
@@ -78,7 +97,8 @@ export function Pane<TData>({
 	parentDirection = null,
 	paneActions,
 	contextMenuActions,
-}: PaneComponentProps<TData>) {
+	onClose,
+}: PaneComponentProps<TData> & { onClose: () => Promise<void> }) {
 	const definition = registry[pane.kind];
 	const workspaceIsActive = useContext(WorkspaceFocusContext);
 	const isActive = paneIsActive && workspaceIsActive;
@@ -93,13 +113,7 @@ export function Pane<TData>({
 			isActive,
 			store,
 			actions: {
-				close: async () => {
-					if (definition?.onBeforeClose) {
-						const allowed = await definition.onBeforeClose(pane);
-						if (!allowed) return;
-					}
-					store.getState().closePane({ tabId: tab.id, paneId: pane.id });
-				},
+				close: onClose,
 				focus: () =>
 					store.getState().setActivePane({ tabId: tab.id, paneId: pane.id }),
 				setTitle: (title?: string) => {
@@ -160,6 +174,7 @@ export function Pane<TData>({
 		paneActions,
 		parentDirection,
 		tabPosition,
+		onClose,
 	]);
 
 	const resolvedContextMenuActions = useMemo(() => {

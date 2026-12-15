@@ -1,26 +1,3 @@
-/**
- * Reading a stored usage window as of RIGHT NOW, rather than as of whenever it
- * was written.
- *
- * The bug this fixes: a five-hour window that has passed its reset moment kept
- * showing the percentage from the window before it. The panel read "100% used"
- * and "resets now" at the same time — two statements that contradict each other,
- * because the first was hours old and the second was the clock catching up to a
- * timestamp nobody re-checked. It looks like a broken meter, and worse, it looks
- * like you are still out of quota when you are not.
- *
- * The stored snapshot is only true until its own reset moment. Past that, the
- * window rolled over and the honest reading is zero.
- *
- * What this deliberately does NOT do is invent the next reset time. It is
- * tempting to add five hours and show a fresh countdown, but the next window
- * does not begin on a fixed schedule — it begins when you next send something.
- * A projected countdown would be a confident guess, which is the exact failure
- * mode being fixed here. So a rolled-over window reports no reset time, the
- * formatter renders no countdown, and real numbers replace this within one
- * refresh tick.
- */
-
 /** A window as persisted in `cache/rate-limits.json`. */
 export interface StoredUsageWindow {
 	used_percentage?: number | null;
@@ -31,10 +8,10 @@ export interface StoredUsageWindow {
 
 export interface EffectiveUsageWindow {
 	usedPercent: number | null;
-	/** Unix seconds. Null once rolled over — see the note above. */
+	/** Unix seconds. Null once rolled over. */
 	resetsAt: number | null;
 	resetsLabel: string | null;
-	/** True when the stored window had already elapsed and was zeroed. */
+	/** True when the stored window had already elapsed. */
 	rolledOver: boolean;
 }
 
@@ -55,8 +32,12 @@ export function resolveUsageWindow(
 	if (!isRecord(stored)) return null;
 
 	const usedPercent =
-		typeof stored.used_percentage === "number"
-			? Math.round(stored.used_percentage)
+		typeof stored.used_percentage === "number" &&
+		stored.used_percentage >= 0 &&
+		stored.used_percentage <= 100
+			? stored.used_percentage > 0 && stored.used_percentage < 1
+				? stored.used_percentage
+				: Math.round(stored.used_percentage)
 			: null;
 	const resetsAt =
 		typeof stored.resets_at === "number" ? stored.resets_at : null;
@@ -72,11 +53,10 @@ export function resolveUsageWindow(
 	// `<=`, not `<`: at the reset moment itself the window has already rolled.
 	// That instant is exactly when the old display read "100% used · resets now".
 	const hasElapsed = resetsAt !== null && resetsAt * 1000 <= nowMs;
+	// Expiry ends the previous reading. Only a fresh measurement can establish 0%.
 	if (hasElapsed) {
 		return {
-			usedPercent: 0,
-			// Both cleared: they describe the window that just ended, and keeping
-			// either would date-stamp a zero with an expired moment.
+			usedPercent: null,
 			resetsAt: null,
 			resetsLabel: null,
 			rolledOver: true,
@@ -84,4 +64,30 @@ export function resolveUsageWindow(
 	}
 
 	return { usedPercent, resetsAt, resetsLabel, rolledOver: false };
+}
+
+/** Keep the percentage, reset time and caption tied to the same account window. */
+export function claudeSidebarWindow(
+	limits?: {
+		fiveHourPercent?: number | null;
+		fiveHourResets?: string | null;
+		weeklyPercent?: number | null;
+		weeklyResets?: string | null;
+	} | null,
+) {
+	if (limits?.fiveHourPercent != null)
+		return {
+			label: "5h",
+			description: "5-hour window",
+			usedPercent: limits.fiveHourPercent,
+			resets: limits.fiveHourResets,
+		};
+	if (limits?.weeklyPercent != null)
+		return {
+			label: "week",
+			description: "weekly window",
+			usedPercent: limits.weeklyPercent,
+			resets: limits.weeklyResets,
+		};
+	return null;
 }

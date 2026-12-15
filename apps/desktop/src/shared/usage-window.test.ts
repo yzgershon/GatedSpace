@@ -5,13 +5,13 @@
  * app claimed you were out of quota at the exact moment you were not.
  */
 import { describe, expect, test } from "bun:test";
-import { resolveUsageWindow } from "./usage-window";
+import { claudeSidebarWindow, resolveUsageWindow } from "./usage-window";
 
 const NOW = Date.UTC(2026, 6, 30, 3, 48, 0); // 2026-07-30T03:48:00Z
 const sec = (ms: number) => Math.floor(ms / 1000);
 
 describe("resolveUsageWindow", () => {
-	test("zeroes a window whose reset moment has passed", () => {
+	test("expires an old window without claiming a new reading", () => {
 		// The exact reported state: 100% left over from the window before.
 		const resolved = resolveUsageWindow(
 			{
@@ -21,18 +21,18 @@ describe("resolveUsageWindow", () => {
 			},
 			NOW,
 		);
-		expect(resolved?.usedPercent).toBe(0);
+		expect(resolved?.usedPercent).toBeNull();
 		expect(resolved?.rolledOver).toBe(true);
 	});
 
-	test("zeroes at the reset instant itself, not a second later", () => {
+	test("expires at the reset instant itself", () => {
 		// This instant is precisely when the old display read "resets now" next
 		// to a full bar.
 		const resolved = resolveUsageWindow(
 			{ used_percentage: 53, resets_at: sec(NOW) },
 			NOW,
 		);
-		expect(resolved?.usedPercent).toBe(0);
+		expect(resolved?.usedPercent).toBeNull();
 		expect(resolved?.rolledOver).toBe(true);
 	});
 
@@ -83,7 +83,7 @@ describe("resolveUsageWindow", () => {
 			{ used_percentage: 87, resets_at: sec(NOW) - 86_400 },
 			NOW,
 		);
-		expect(resolved?.usedPercent).toBe(0);
+		expect(resolved?.usedPercent).toBeNull();
 		expect(resolved?.rolledOver).toBe(true);
 	});
 
@@ -91,5 +91,52 @@ describe("resolveUsageWindow", () => {
 		expect(resolveUsageWindow(null, NOW)).toBeNull();
 		expect(resolveUsageWindow(undefined, NOW)).toBeNull();
 		expect(resolveUsageWindow({}, NOW)).toBeNull();
+	});
+});
+
+describe("Claude sidebar", () => {
+	test("positive fractional usage never rounds to zero", () => {
+		expect(resolveUsageWindow({ used_percentage: 0.2 }, NOW)?.usedPercent).toBe(
+			0.2,
+		);
+	});
+	const weekly = { weeklyPercent: 64, weeklyResets: "Friday" };
+	test("shows the actual weekly window when five hours elapsed", () => {
+		const old = resolveUsageWindow(
+			{ used_percentage: 49, resets_at: sec(NOW) - 1 },
+			NOW,
+		);
+		expect(
+			claudeSidebarWindow({
+				...weekly,
+				fiveHourPercent: old?.usedPercent,
+				fiveHourResets: "old",
+			}),
+		).toEqual({
+			label: "week",
+			description: "weekly window",
+			usedPercent: 64,
+			resets: "Friday",
+		});
+	});
+	test("real five-hour zero takes priority, missing data stays unknown", () => {
+		const zero = resolveUsageWindow(
+			{ used_percentage: 0, resets_at: sec(NOW) + 40 },
+			NOW,
+		);
+		expect(
+			claudeSidebarWindow({
+				...weekly,
+				fiveHourPercent: zero?.usedPercent,
+				fiveHourResets: "soon",
+			}),
+		).toEqual({
+			label: "5h",
+			description: "5-hour window",
+			usedPercent: 0,
+			resets: "soon",
+		});
+		expect(claudeSidebarWindow({})).toBeNull();
+		expect(claudeSidebarWindow(null)).toBeNull();
 	});
 });

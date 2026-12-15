@@ -263,17 +263,27 @@ if (!process.argv.includes("--serve")) {
 					active.querySelector(".gs-tabrail-label").scrollWidth
 			);
 		});
+		const hoverTarget = production.getByRole("button", {
+			name: "Filtrsoft 2",
+			exact: true,
+		});
+		// Playwright scrolls the fixture to bring a hovered target into view.
+		// Measure the tabs in document coordinates once the target is visible.
+		await hoverTarget.scrollIntoViewIfNeeded();
 		const tabTargets = () =>
 			production.locator("[data-rail-tab]").evaluateAll((tabs) =>
 				tabs.map((tab) => {
 					const { x, y, width, height } = tab.getBoundingClientRect();
-					return { x, y, width, height };
+					return {
+						x: x + window.scrollX,
+						y: y + window.scrollY,
+						width,
+						height,
+					};
 				}),
 			);
 		const beforeHover = await tabTargets();
-		await production
-			.getByRole("button", { name: "Filtrsoft 2", exact: true })
-			.hover();
+		await hoverTarget.hover();
 		const hoverName = page
 			.locator(".gs-tabrail-namecard")
 			.filter({ hasText: "Filtrsoft 2" })

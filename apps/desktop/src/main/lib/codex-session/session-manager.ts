@@ -602,10 +602,11 @@ export class CodexSessionManager extends EventEmitter {
 					);
 			}
 			const models = await this.models(transport);
+			const defaultModel =
+				models.find((m) => m.id === "gpt-6.3-astra") ??
+				models.find((m) => m.id === "gpt-6-astra");
 			const selected =
-				input.model ||
-				previous?.model ||
-				(!id ? models.find((m) => m.id === "gpt-6-astra")?.id : undefined);
+				input.model || previous?.model || (!id ? defaultModel?.id : undefined);
 			const effort = resolveCodexEffort(
 				models.find((m) => m.id === selected),
 				input.effort || previous?.effort,
@@ -1197,6 +1198,22 @@ export class CodexSessionManager extends EventEmitter {
 				turnId,
 				method === "item/started" ? "inProgress" : "completed",
 			);
+		}
+		if (method === "thread/compacted") {
+			// Older app servers report completion without an item id.
+			const item = state.items.findLast(
+				(entry) =>
+					entry.turnId === turnId &&
+					entry.activityType === "contextCompaction" &&
+					entry.status === "inProgress",
+			);
+			if (item)
+				this.upsert(
+					state,
+					{ id: item.id, type: "contextCompaction" },
+					turnId,
+					"completed",
+				);
 		}
 		const deltaTypes: Record<string, string> = {
 			"item/agentMessage/delta": "agentMessage",

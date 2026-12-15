@@ -6,6 +6,7 @@ import {
 import type { CodexItem, CodexSessionState } from "shared/codex-session/types";
 import {
 	activeWorkLabel,
+	activityLabel,
 	codexActivityType,
 	diffStats,
 	type TranscriptTurn,
@@ -52,6 +53,33 @@ test("live heading describes current observable work and ignores completed tools
 		text: "",
 	});
 	expect(activeWorkLabel(turn)).toBe("Using the browser");
+});
+
+test("compaction takes precedence over overlapping work until the item completes", () => {
+	const compact: CodexItem = {
+		id: "compact",
+		turnId: "t",
+		kind: "activity",
+		activityType: "contextCompaction",
+		title: "Conversation compacted",
+		text: "",
+		status: "inProgress",
+	};
+	const turn: TranscriptTurn = {
+		id: "t",
+		users: [],
+		work: [compact],
+		answers: [],
+		active: true,
+	};
+	expect(activeWorkLabel(turn)).toBe("Compacting");
+	expect(activityLabel(compact, true)).toBe("Compacting");
+	turn.work.push({ ...compact, id: "cmd", activityType: "commandExecution" });
+	expect(activeWorkLabel(turn)).toBe("Compacting");
+	compact.status = "completed";
+	expect(activeWorkLabel(turn)).toBe("Running commands");
+	expect(activityLabel(compact)).toBe("Conversation compacted");
+	expect(groupTranscriptActivity(turn.work, codexActivityType)).toHaveLength(1);
 });
 
 test("Desktop groups preserve commentary order and leave final answers outside collapsed work", () => {

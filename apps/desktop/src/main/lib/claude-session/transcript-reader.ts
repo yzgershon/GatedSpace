@@ -1,6 +1,7 @@
 import { open } from "node:fs/promises";
 import type { ClaudeStreamEvent } from "shared/claude-session/events";
 import { parseStreamLine } from "shared/claude-session/events";
+import { isInterruptMarker } from "shared/claude-session/interruption";
 import { isSyntheticUserTurn } from "shared/claude-session/synthetic-user-turn";
 
 const CHUNK_BYTES = 256 * 1024;
@@ -76,14 +77,30 @@ export async function readTranscriptFile(
 			continue;
 		}
 		const event = parseStreamLine(line);
-		if (!event || (event.type !== "assistant" && event.type !== "user"))
-			continue;
-		if (!event.message || typeof event.message !== "object") continue;
-		if (event.type === "user" && isSyntheticUserTurn(event)) continue;
-		events.push({
-			...event,
-			parent_tool_use_id: event.parent_tool_use_id ?? null,
-		});
+		if (event?.type === "system" && event.subtype === "compact_boundary") {
+			if (
+				!event.uuid ||
+				("isSidechain" in event &&
+					event.isSidechain &&
+					!event.parent_tool_use_id)
+			)
+				continue;
+			events.push(event);
+		} else {
+			if (!event || (event.type !== "assistant" && event.type !== "user"))
+				continue;
+			if (!event.message || typeof event.message !== "object") continue;
+			if (
+				event.type === "user" &&
+				isSyntheticUserTurn(event) &&
+				!isInterruptMarker(event)
+			)
+				continue;
+			events.push({
+				...event,
+				parent_tool_use_id: event.parent_tool_use_id ?? null,
+			});
+		}
 		bytes += Buffer.byteLength(line);
 		if (events.length >= MAX_EVENTS || bytes >= MAX_HISTORY_BYTES) {
 			limited = true;

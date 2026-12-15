@@ -283,9 +283,11 @@ function UsagePanel({ report }: { report: UsageReport }) {
 					}}
 				/>
 			</div>
-			<div className="text-[11.5px] text-muted-foreground/70">
-				Resets {resets}
-			</div>
+			{resets ? (
+				<div className="text-[11.5px] text-muted-foreground/70">
+					Resets {resets}
+				</div>
+			) : null}
 		</div>
 	);
 

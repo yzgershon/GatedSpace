@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ensureInitialGitCommit } from "../../../packages/shared/src/initial-git-commit";
+import { checkPackagedOllama } from "./lib/check-packaged-ollama";
 import { packagedRouteReload } from "./lib/packaged-navigation";
 
 if (process.env.GITHUB_ACTIONS !== "true")
@@ -382,6 +383,8 @@ try {
 	console.log(
 		"PASS Liquid Glass workspace shell renders after leaving Settings",
 	);
+	await checkPackagedOllama(evaluate, waitFor);
+	console.log("PASS New tab opens Ollama and restores it after reload");
 	writeFileSync(
 		resolve(`release/public-smoke-${arch}.json`),
 		JSON.stringify(
@@ -400,6 +403,7 @@ try {
 					"layout-switch-and-persist",
 					"local-project-settings",
 					"liquid-glass-workspace-shell",
+					"open-and-restore-ollama-pane",
 				],
 			},
 			null,

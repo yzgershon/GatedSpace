@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildTimeline } from "shared/claude-session/timeline";
+import { buildTimeline, settled } from "shared/claude-session/timeline";
 import { readTranscriptFile } from "./transcript-reader";
 
 const directories: string[] = [];
@@ -89,6 +89,52 @@ test("image-heavy request bookkeeping cannot erase the conversation on restart",
 		),
 	).toBe(true);
 	expect(await readFile(file)).toEqual(before);
+});
+
+test("restores Claude's compaction boundary once and keeps its private handoff on disk", async () => {
+	const boundary = {
+		type: "system",
+		subtype: "compact_boundary",
+		uuid: "cut",
+		timestamp: new Date(4000).toISOString(),
+		compactMetadata: { trigger: "auto", preTokens: 28000 },
+	};
+	const file = await transcript([
+		user("prompt", "Keep going"),
+		boundary,
+		{
+			...user("handoff", "Internal context for the model"),
+			isCompactSummary: true,
+			isVisibleInTranscriptOnly: true,
+		},
+		boundary,
+		{ ...boundary, uuid: "subagent-cut", isSidechain: true },
+		assistant("next", [{ type: "text", text: "I finished the work." }]),
+	]);
+	const before = await readFile(file);
+	const state = settled(buildTimeline(await readTranscriptFile(file)));
+	expect(state.items.map((item) => item.kind)).toEqual([
+		"user",
+		"compaction",
+		"text",
+	]);
+	expect(state.items[1]).toMatchObject({ id: "cut", at: 4000 });
+	expect(state.compacting).toBeFalsy();
+	expect(await readFile(file)).toEqual(before);
+});
+
+test("restores a synthetic interrupt as a stopped turn", async () => {
+	const file = await transcript([
+		user("prompt", "Keep going"),
+		{
+			...user("stop", [
+				{ type: "text", text: "[Request interrupted by user]" },
+			]),
+			isSynthetic: true,
+		},
+	]);
+	const state = settled(buildTimeline(await readTranscriptFile(file)));
+	expect(state.turnRecovery?.kind).toBe("interrupted");
 });
 
 test("multi-chunk Unicode prompts and attached photos survive complete-line reads", async () => {

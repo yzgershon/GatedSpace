@@ -27,11 +27,14 @@ import type {
 	LocalNoticeEvent,
 	UserImagePayload,
 } from "shared/claude-session/events";
+import { isCompactionStatus } from "shared/claude-session/events";
 import {
 	fastAcknowledgement,
 	isFastCommandReply,
 	reportedClaudeSpeed,
 } from "shared/claude-session/fast-mode";
+import { isInterruptMarker } from "shared/claude-session/interruption";
+import { isSyntheticUserTurn } from "shared/claude-session/synthetic-user-turn";
 import { claudeUsageLimit } from "shared/claude-session/usage-limit";
 import { chatImageSchema, MAX_CHAT_IMAGES } from "shared/image-attachments";
 import { USAGE_CONTINUE_MESSAGE } from "shared/usage-recovery";
@@ -49,7 +52,11 @@ import { ClaudeNotInstalledError } from "./resolve-native";
 import { resolveResumeClaim } from "./resume-claim";
 import { canResumeUnderConfigDir } from "./transcript";
 import { type ClaudeSessionOptions, ClaudeSessionTransport } from "./transport";
-import { readProfileQuotaReset, refreshProfileUsage } from "./usage-refresh";
+import {
+	readProfileQuotaReset,
+	refreshProfileUsage,
+	scheduleProfileUsageRefresh,
+} from "./usage-refresh";
 
 /**
  * Where cross-process claims on a session id live. Under SUPERSET_HOME_DIR
@@ -78,7 +85,12 @@ function isReplayable(
 	event: ClaudeStreamEvent,
 	openThoughts: Set<string>,
 ): boolean {
-	if (event.type === "system") return event.subtype === "init";
+	if (event.type === "system")
+		return (
+			event.subtype === "init" ||
+			event.subtype === "compact_boundary" ||
+			isCompactionStatus(event)
+		);
 	if (event.type === "result" && !event.parent_tool_use_id)
 		openThoughts.clear();
 	if (event.type !== "stream_event") return true;
@@ -456,6 +468,27 @@ export class ClaudeSessionManager extends EventEmitter {
 		const openThoughts = new Set<string>();
 		transport.on("event", (event: ClaudeStreamEvent) => {
 			if (!isCurrent()) return;
+			// Ask Claude Code for account-wide data rather than guessing from a
+			// rate-limit event that could refer to just one model.
+			if (
+				options.configDir &&
+				((event.type === "rate_limit_event" &&
+					event.rate_limit_info?.status !== "rejected") ||
+					(event.type === "result" &&
+						!event.parent_tool_use_id &&
+						event.num_turns > 0))
+			) {
+				scheduleProfileUsageRefresh(options.configDir);
+			}
+			// Keep model-only handoffs out of IPC and the replay buffer. The
+			// native CLI already owns the conversation and its saved summary.
+			if (
+				event.type === "user" &&
+				event.isSynthetic &&
+				isSyntheticUserTurn(event) &&
+				!isInterruptMarker(event)
+			)
+				return;
 			if (compactionGuard.observe(event)) {
 				// Stop the runaway process; keep the transcript, session id and replay buffer.
 				// Deregister first so late result events cannot restart queued work.
