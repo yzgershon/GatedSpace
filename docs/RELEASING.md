@@ -306,6 +306,25 @@ stripped. A successful compile checkpoint attests that sequence; do not rerun th
 source-map validator against stripped output. The packaged native architecture and
 file-content checks still run on every attempt.
 
+### Private x64 transfer to a second PC
+
+When the maintainer requests a private pair, run the normal personal ARM64
+worker for the laptop. For an existing local-only x64 installation, use a
+separate clean Windows x64 checkout of the same revision and the same build
+flags as the x64 release workflow. Package with `--publish never`. Keep the
+regular app identity, local-only mode and future x64 update channel. Leave
+existing app profiles, Tailscale pairing records and credentials on each PC.
+
+From the x64 checkout, verify the local artifact before any authorized transfer:
+
+```powershell
+bun scripts/release/verify-public-installer.ts --version $version --arch x64 --directory apps/desktop/release --local-package --receipt $receipt
+```
+
+This mode checks the executable and archive against the unpacked app and
+regenerates the blockmap. The receipt records `manifestAndGitHubDigests: false`.
+For a GitHub release, always verify the downloaded draft with `--metadata`.
+
 ## In-app release highlights
 
 When preparing a desktop version, add its shipped user-facing changes to

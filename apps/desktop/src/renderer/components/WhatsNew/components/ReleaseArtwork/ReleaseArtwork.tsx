@@ -1,7 +1,13 @@
 import { useId } from "react";
 
 /** Bundled feature illustrations stay sharp at every Windows display scale. */
-export function ReleaseArtwork({ title }: { title: string }) {
+export function ReleaseArtwork({
+	title,
+	computers = false,
+}: {
+	title: string;
+	computers?: boolean;
+}) {
 	const id = useId().replaceAll(":", "");
 	const mobile = /mobile|phone|photos|directing|themes|saved work/i.test(title);
 	const browser = /browser|preview/i.test(title);
@@ -21,7 +27,117 @@ export function ReleaseArtwork({ title }: { title: string }) {
 				</defs>
 				<rect width="400" height="180" fill="#1b1c28" />
 				<ellipse cx="205" cy="85" rx="220" ry="150" fill={`url(#${id})`} />
-				{mobile ? (
+				{computers ? (
+					<>
+						<defs>
+							<g id={`${id}-session`}>
+								<rect width="144" height="86" rx="5" fill="#292b3a" />
+								<path d="M0 16h144M33 16v70" stroke="#454759" />
+								<circle cx="9" cy="8" r="2" fill="#54e993" />
+								<path
+									d="M17 8h33"
+									stroke="#aaaabb"
+									strokeLinecap="round"
+									strokeWidth="2.5"
+								/>
+								<rect
+									x="5"
+									y="23"
+									width="23"
+									height="8"
+									rx="3"
+									fill="#ff79c6"
+									opacity=".24"
+								/>
+								<path
+									d="M10 27h13"
+									stroke="#ff92cf"
+									strokeWidth="2"
+									strokeLinecap="round"
+								/>
+								<path
+									d="M10 38h13m-13 10h9"
+									stroke="#676981"
+									strokeWidth="2"
+									strokeLinecap="round"
+								/>
+								<rect
+									x="82"
+									y="23"
+									width="53"
+									height="12"
+									rx="6"
+									fill="#555771"
+								/>
+								<path
+									d="M91 29h35M45 45h73M45 52h52"
+									stroke="#d7d7e3"
+									strokeWidth="2.4"
+									strokeLinecap="round"
+								/>
+								<rect
+									x="43"
+									y="63"
+									width="92"
+									height="16"
+									rx="6"
+									fill="#333544"
+									stroke="#ff79c6"
+									strokeOpacity=".75"
+								/>
+								<circle cx="126" cy="71" r="4.5" fill="#ff79c6" />
+							</g>
+						</defs>
+						<path
+							d="M86 144h43m-28-22-3 21h19l-3-21"
+							fill="#44465b"
+							stroke="#777a92"
+							strokeWidth="2"
+							strokeLinejoin="round"
+						/>
+						<rect
+							x="29"
+							y="27"
+							width="157"
+							height="100"
+							rx="9"
+							fill="#11121a"
+							stroke="#86869d"
+						/>
+						<use href={`#${id}-session`} x="35.5" y="33.5" />
+						<path
+							d="M169 77h62"
+							stroke="#ff90cf"
+							strokeWidth="2"
+							strokeLinecap="round"
+							strokeDasharray="2 5"
+						/>
+						<rect
+							x="221"
+							y="58"
+							width="145"
+							height="89"
+							rx="9"
+							fill="#11121a"
+							stroke="#999ab2"
+						/>
+						<use
+							href={`#${id}-session`}
+							transform="translate(227 64) scale(.925)"
+						/>
+						<path d="M211 146h165q-2 7-11 7H222q-9 0-11-7Z" fill="#9698ae" />
+						<path d="M278 146h31l-3 3h-25Z" fill="#505165" />
+						<circle cx="203" cy="77" r="13" fill="#21232e" stroke="#ff90cf" />
+						<path
+							d="m197 77 4 4 8-8"
+							fill="none"
+							stroke="#ff90cf"
+							strokeWidth="2.25"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						/>
+					</>
+				) : mobile ? (
 					[0, 1, 2].map((n) => (
 						<g
 							key={n}

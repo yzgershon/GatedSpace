@@ -28,6 +28,7 @@ export interface DashboardSidebarWorkspace {
 	id: string;
 	projectId: string;
 	hostId: string;
+	linkedComputer?: string;
 	hostType: DashboardSidebarWorkspaceHostType;
 	type: DashboardSidebarWorkspaceType;
 	hostIsOnline: boolean | null;
@@ -79,4 +80,5 @@ export interface DashboardSidebarProject {
 	updatedAt: Date;
 	isCollapsed: boolean;
 	children: DashboardSidebarProjectChild[];
+	linkedWorkspace?: DashboardSidebarWorkspace;
 }

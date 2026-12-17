@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { DefaultHeaderContent } from "../../../../packages/panes/src/react/components/Workspace/components/Tab/components/Pane/components/PaneHeader/components/DefaultHeaderContent/DefaultHeaderContent";
+import { WhatsNew } from "../../src/renderer/components/WhatsNew";
+import { LinkedWorkspaceBar } from "../../src/renderer/lib/linked-devices/LinkedWorkspaceBar";
 import { TopBar } from "../../src/renderer/routes/_authenticated/_dashboard/components/TopBar/TopBar";
+import { useSettingsStore } from "../../src/renderer/stores/settings-state";
 import type { BuildJob } from "../../src/shared/build-status";
 import { draculaTheme } from "../../src/shared/themes/built-in/dracula";
 import { HeaderPreviewTabs } from "./HeaderPreviewTabs";
@@ -41,6 +44,7 @@ const initial: BuildJob = {
 };
 
 function Preview() {
+	const [desktopOpen, setDesktopOpen] = useState(false);
 	const [jobs, setJobs] = useState([initial]);
 	const [opened, setOpened] = useState("");
 	const [mounted, setMounted] = useState(false);
@@ -80,6 +84,17 @@ function Preview() {
 			</div>
 
 			{tabsSlot && createPortal(<HeaderPreviewTabs />, tabsSlot)}
+			{new URLSearchParams(location.search).has("desktop") && (
+				<LinkedWorkspaceBar
+					workspaceId="preview"
+					open={desktopOpen}
+					onOpenChange={setDesktopOpen}
+					onSelect={(value) => {
+						root.dataset.selection =
+							typeof value === "string" ? value : value.key;
+					}}
+				/>
+			)}
 			{/* Include the positioned, painted workspace that sits below the real
 			    header. A detached toolbar fixture cannot detect sibling occlusion. */}
 			<div
@@ -207,4 +222,12 @@ function Preview() {
 		</>
 	);
 }
-createRoot(root).render(<Preview />);
+if (location.search === "?linked-computers") {
+	useSettingsStore.getState().setSearchQuery("unrelated");
+	useSettingsStore.subscribe(({ searchQuery }) => {
+		root.dataset.settingsQuery = searchQuery;
+	});
+	createRoot(root).render(<WhatsNew />);
+} else {
+	createRoot(root).render(<Preview />);
+}

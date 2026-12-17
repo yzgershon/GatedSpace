@@ -6,12 +6,19 @@ import {
 	getHostServiceHeaders,
 	getHostServiceWsToken,
 } from "renderer/lib/host-service-auth";
+import {
+	useLinkedHostUrl,
+	usePendingDesktopUrl,
+} from "renderer/lib/linked-devices/store";
+import { LOCAL_ORG_ID } from "renderer/lib/local-mode";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
 import { WorkspaceTrpcProvider } from "../WorkspaceTrpcProvider";
 
 interface WorkspaceContextValue {
 	workspace: SelectV2Workspace;
 	hostUrl: string;
+	isLocal: boolean;
+	hostReady: boolean;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -25,20 +32,33 @@ export function WorkspaceProvider({
 }) {
 	const { machineId, activeHostUrl } = useLocalHostService();
 	const relayUrl = useRelayUrl();
+	const linkedUrl = useLinkedHostUrl(workspace.hostId);
+	const pendingDesktop = usePendingDesktopUrl();
+	const isLocal = workspace.hostId === machineId && !linkedUrl;
 	const hostUrl =
-		workspace.hostId === machineId
+		linkedUrl ??
+		(isLocal
 			? activeHostUrl
-			: `${relayUrl}/hosts/${buildHostRoutingKey(
-					workspace.organizationId,
-					workspace.hostId,
-				)}`;
+			: workspace.organizationId === LOCAL_ORG_ID
+				? null
+				: `${relayUrl}/hosts/${buildHostRoutingKey(
+						workspace.organizationId,
+						workspace.hostId,
+					)}`);
 
 	if (!hostUrl) {
 		return <div className="flex h-full w-full" />;
 	}
 
 	return (
-		<WorkspaceContext.Provider value={{ workspace, hostUrl }}>
+		<WorkspaceContext.Provider
+			value={{
+				workspace,
+				hostUrl,
+				isLocal,
+				hostReady: hostUrl !== pendingDesktop,
+			}}
+		>
 			<WorkspaceTrpcProvider
 				cacheKey={workspace.id}
 				key={`${workspace.id}:${hostUrl}`}

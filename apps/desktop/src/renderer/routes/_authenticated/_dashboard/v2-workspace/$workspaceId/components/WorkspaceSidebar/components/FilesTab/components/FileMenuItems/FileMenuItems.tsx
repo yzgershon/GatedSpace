@@ -11,6 +11,7 @@ import {
 	Trash2,
 } from "lucide-react";
 import { modifierLabel, useSidebarFilePolicy } from "renderer/lib/clickPolicy";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import { PathActions } from "../PathActions";
 
 interface FileMenuItemsProps {
@@ -33,6 +34,7 @@ export function FileMenuItems({
 	onDelete,
 }: FileMenuItemsProps) {
 	const { tierForAction } = useSidebarFilePolicy();
+	const { isLocal } = useWorkspace();
 	const newTabTier = tierForAction("newTab");
 	const externalTier = tierForAction("external");
 	return (
@@ -50,15 +52,17 @@ export function FileMenuItems({
 					</DropdownMenuShortcut>
 				)}
 			</DropdownMenuItem>
-			<DropdownMenuItem onSelect={onOpenInEditor}>
-				<ExternalLink />
-				Open in Editor
-				{externalTier && (
-					<DropdownMenuShortcut>
-						{modifierLabel(externalTier)}
-					</DropdownMenuShortcut>
-				)}
-			</DropdownMenuItem>
+			{isLocal && (
+				<DropdownMenuItem onSelect={onOpenInEditor}>
+					<ExternalLink />
+					Open in Editor
+					{externalTier && (
+						<DropdownMenuShortcut>
+							{modifierLabel(externalTier)}
+						</DropdownMenuShortcut>
+					)}
+				</DropdownMenuItem>
+			)}
 			<DropdownMenuSeparator />
 			<PathActions absolutePath={absolutePath} relativePath={relativePath} />
 			<DropdownMenuSeparator />

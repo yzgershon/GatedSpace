@@ -5,8 +5,12 @@ import { resolve } from "node:path";
 export function topBarPreviewMocks(desktop) {
 	const mocks = new Map();
 	const hooks = {
-		"renderer/lib/trpc-client":
-			"export const electronTrpcClient={window:{captureTabThumbnail:{query:async()=>null}}};",
+		"renderer/stores/theme/store":
+			'export const useThemeStore=select=>select({activeTheme:{type:"dark"}});',
+		"renderer/lib/trpc-client": `export const electronTrpcClient={
+				window:{captureTabThumbnail:{query:async()=>null}},
+				linkedDevices:{reconnect:{mutate:async()=>{document.body.dataset.retried="yes"}}}
+			};`,
 		"renderer/lib/session-names": "export const renameSessionTab=async()=>{};",
 		"renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider":
 			'export const useWorkspace=()=>({workspace:{id:"preview"}});',
@@ -16,11 +20,13 @@ export function topBarPreviewMocks(desktop) {
 			"export const getV2NotificationSourcesForTab=()=>[];",
 		"renderer/components/StatusIndicator":
 			'export const getStatusTooltip=()=>"Working";',
-		"@tanstack/react-router":
-			'export const useMatchRoute=()=>()=>({workspaceId:"preview"}); export const useParams=()=>({workspaceId:"preview"});',
+		"@tanstack/react-router": `export const useMatchRoute=()=>()=>({workspaceId:"preview"});
+			export const useParams=()=>({workspaceId:"preview"});
+			export const useNavigate=()=>async ({to})=>history.pushState(null,"",to);`,
 		"renderer/hooks/useIsV2CloudEnabled":
 			"export const useIsV2CloudEnabled=()=>true;",
-		"renderer/hooks/useOnlineStatus": "export const useOnlineStatus=()=>true;",
+		"renderer/hooks/useOnlineStatus":
+			"export const useOnlineStatus=()=>!new URLSearchParams(location.search).has('offline');",
 		"renderer/hooks/useSkinTokens":
 			'export const useSkinTokens=()=>({accountPlacement:"sidebar",shellChrome:"topbar",topBarSurface:"floating"});',
 		"renderer/hooks/useZoomFactor": "export const useZoomFactor=()=>1;",
@@ -49,6 +55,28 @@ export function topBarPreviewMocks(desktop) {
 			if (normalized === "renderer/lib/electron-trpc")
 				return resolve(desktop, "scripts/build-status/update-transport.mjs");
 			let code = hooks[normalized];
+			if (
+				source === "../store" &&
+				importer
+					.replaceAll("\\", "/")
+					.endsWith("/LinkedWorkspaceBar/LinkedWorkspaceBar.tsx")
+			) {
+				code = `const params = new URLSearchParams(location.search);
+					const mode = params.get("desktop");
+					export const useDeviceLinks = () => ({
+						desktop: {name: params.get("name") || "Studio", machineId:"desktop"},
+						online: mode !== "offline",
+						error: mode === "offline" ? "Waiting for a connection to the desktop" : null,
+						catalog: {
+							machineId: mode === "stale" ? "old" : "desktop",
+							workspaceReady: mode !== "waiting",
+							sessions: [
+								{workspaceId:"preview", key:"resume", title:"Notes", provider:"codex", status:mode === "working" ? "working" : "idle"},
+								{workspaceId:"other", key:"other", title:"Unrelated", provider:"claude", status:"working"}
+							]
+						}
+					});`;
+			}
 			if (importer.replaceAll("\\", "/").endsWith("/TopBar/TopBar.tsx")) {
 				const name = source.split("/").at(-1);
 				if (

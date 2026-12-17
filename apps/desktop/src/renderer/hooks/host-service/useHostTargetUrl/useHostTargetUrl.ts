@@ -2,6 +2,7 @@ import { buildHostRoutingKey } from "@superset/shared/host-routing";
 import { useMemo } from "react";
 import { useRelayUrl } from "renderer/hooks/useRelayUrl";
 import { authClient } from "renderer/lib/auth-client";
+import { useDeviceLinks } from "renderer/lib/linked-devices/store";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
 
 /**
@@ -14,12 +15,23 @@ export function useHostUrl(hostId: string | null | undefined): string | null {
 	const { data: session } = authClient.useSession();
 	const activeOrganizationId = session?.session?.activeOrganizationId ?? null;
 	const relayUrl = useRelayUrl();
+	const linkedId = useDeviceLinks((s) => s.desktop?.machineId);
+	const linkedUrl = useDeviceLinks((s) => s.proxy?.url);
 
 	return useMemo(() => {
 		if (hostId === undefined) return null;
 		if (hostId === null || hostId === machineId) return activeHostUrl;
+		if (hostId === linkedId) return linkedUrl ?? null;
 		if (!activeOrganizationId) return null;
 		const routingKey = buildHostRoutingKey(activeOrganizationId, hostId);
 		return `${relayUrl}/hosts/${routingKey}`;
-	}, [hostId, machineId, activeOrganizationId, activeHostUrl, relayUrl]);
+	}, [
+		hostId,
+		machineId,
+		activeOrganizationId,
+		activeHostUrl,
+		relayUrl,
+		linkedId,
+		linkedUrl,
+	]);
 }

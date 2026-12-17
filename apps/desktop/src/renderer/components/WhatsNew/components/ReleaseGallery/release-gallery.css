@@ -92,6 +92,20 @@
 	color: var(--primary);
 	font-size: 11px;
 }
+.release-setup {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 32px;
+	margin-top: 8px;
+	color: var(--primary);
+	font-size: 12px;
+	font-weight: 600;
+}
+.release-setup:hover {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
 .release-footer {
 	border-top: 1px solid var(--border);
 	padding: 12px 20px;

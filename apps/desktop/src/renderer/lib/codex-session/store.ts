@@ -2,6 +2,7 @@ import { toast } from "@superset/ui/sonner";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { publishSessionProgress } from "renderer/stores/session-progress";
 import type { CodexSessionState } from "shared/codex-session/types";
+import { linkedPane } from "shared/linked-devices";
 import { codexProgress } from "shared/session-progress";
 import { bindCodexDraftSession } from "./draft";
 
@@ -30,7 +31,8 @@ export function subscribeCodexSession(key: string, listener: () => void) {
 }
 export async function disposeCodexSession(key: string) {
 	try {
-		await electronTrpcClient.codexSession.close.mutate({ key });
+		if (!linkedPane(key))
+			await electronTrpcClient.codexSession.close.mutate({ key });
 	} catch (error) {
 		toast.error("Could not disconnect Codex", {
 			description: error instanceof Error ? error.message : String(error),

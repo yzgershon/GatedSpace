@@ -6,6 +6,7 @@ import {
 	SETTING_ITEM_ID,
 	type SettingItemId,
 } from "../../../../../utils/settings-search";
+import { LinkedComputers } from "../LinkedComputers";
 import { SyncSettings } from "../SyncSettings";
 
 export function PublicAccountSettings({
@@ -35,6 +36,9 @@ export function PublicAccountSettings({
 					Getting started
 				</Button>
 			</div>
+			{isItemVisible(SETTING_ITEM_ID.ACCOUNT_COMPUTERS, visibleItems) && (
+				<LinkedComputers />
+			)}
 			{showAccount && <SyncSettings title="GatedSpace account" />}
 			{showProfile && (
 				<section

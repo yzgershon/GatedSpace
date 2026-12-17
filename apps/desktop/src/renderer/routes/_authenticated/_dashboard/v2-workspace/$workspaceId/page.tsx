@@ -12,6 +12,12 @@ import { useSkinTokens } from "renderer/hooks/useSkinTokens";
 import { useV2AgentConfigs } from "renderer/hooks/useV2AgentConfigs";
 import { useV2UserPreferences } from "renderer/hooks/useV2UserPreferences";
 import { useHotkey } from "renderer/hotkeys";
+import { LinkedWorkspaceBar } from "renderer/lib/linked-devices/LinkedWorkspaceBar";
+import {
+	useDesktopLauncher,
+	useDesktopSessionMenu,
+} from "renderer/lib/linked-devices/launch";
+import { useLinkedHostUrl } from "renderer/lib/linked-devices/store";
 import { nativePresetProvider } from "renderer/lib/preset-icon-key";
 import type { V2TerminalPresetRow } from "renderer/routes/_authenticated/providers/CollectionsProvider/dashboardSidebarLocal";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
@@ -106,10 +112,11 @@ export const Route = createFileRoute(
 });
 
 function V2WorkspacePage() {
-	const { workspace } = useWorkspace();
+	const { workspace, hostReady } = useWorkspace();
 	const workspaceStatusQuery = workspaceTrpc.workspace.get.useQuery(
 		{ id: workspace.id },
 		{
+			enabled: hostReady,
 			refetchOnWindowFocus: true,
 			retry: false,
 		},
@@ -143,11 +150,11 @@ function V2WorkspaceContent() {
 		openUrlTarget,
 		openUrlRequestId,
 	} = Route.useSearch();
-	const { workspace } = useWorkspace();
+	const { workspace, hostReady } = useWorkspace();
 	const workspaceId = workspace.id;
 	const workspaceCwdQuery = workspaceTrpc.workspace.get.useQuery(
 		{ id: workspace.id },
-		{ staleTime: 30_000 },
+		{ enabled: hostReady, staleTime: 30_000 },
 	);
 
 	const { preferences: v2UserPreferences, setShowPresetsBar } =
@@ -283,16 +290,42 @@ function V2WorkspaceContent() {
 	useFocusPaneIntentConsumer({ store });
 	usePickElementConsumer({ store });
 	const launcher = useV2TerminalLauncher();
-	const { activeHostUrl } = useLocalHostService();
-	const tools = useToolPanels(workspaceId, activeHostUrl, launcher, () => {
-		const pane = store.getState().getActivePane()?.pane;
-		return pane?.kind === "session"
-			? {
-					provider: (pane.data as SessionPaneData).provider,
-					cwd: (pane.data as SessionPaneData).cwd,
-				}
-			: {};
-	});
+	const { activeHostUrl: localHostUrl } = useLocalHostService();
+	const linkedUrl = useLinkedHostUrl(workspace.hostId);
+	const activeHostUrl = linkedUrl ?? localHostUrl;
+	const launchDesktop = useDesktopLauncher(
+		store,
+		workspace.hostId,
+		workspaceId,
+	);
+	const desktopList = useDesktopSessionMenu((id) => id === workspaceId);
+	const setDesktopList = (open: boolean) => {
+		if (open) useDesktopSessionMenu.setState(workspaceId);
+		else if (useDesktopSessionMenu.getState() === workspaceId)
+			useDesktopSessionMenu.setState(null);
+	};
+	useEffect(
+		() => () => {
+			if (useDesktopSessionMenu.getState() === workspaceId)
+				useDesktopSessionMenu.setState(null);
+		},
+		[workspaceId],
+	);
+	const tools = useToolPanels(
+		workspaceId,
+		activeHostUrl,
+		launcher,
+		() => {
+			const pane = store.getState().getActivePane()?.pane;
+			return pane?.kind === "session"
+				? {
+						provider: (pane.data as SessionPaneData).provider,
+						cwd: (pane.data as SessionPaneData).cwd,
+					}
+				: {};
+		},
+		linkedUrl ? workspace.hostId : undefined,
+	);
 	const toolState = useStore(tools.state);
 	useEffect(() => {
 		const update = () => {
@@ -485,9 +518,9 @@ function V2WorkspaceContent() {
 	const sessionProvider = useCallback(
 		(preset: V2TerminalPresetRow) => {
 			const provider = nativePresetProvider(preset, agentConfigs ?? []);
-			return provider === "gemini" && isRemote ? undefined : provider;
+			return isRemote && !linkedUrl ? undefined : provider;
 		},
-		[agentConfigs, isRemote],
+		[agentConfigs, isRemote, linkedUrl],
 	);
 	const canOpenAsPane = useCallback(
 		(preset: V2TerminalPresetRow) => Boolean(sessionProvider(preset)),
@@ -500,10 +533,11 @@ function V2WorkspaceContent() {
 			options?: PresetLaunchOptions,
 		) => {
 			const provider = mode === "pane" && sessionProvider(preset);
+			if (provider && linkedUrl) return launchDesktop(provider, options);
 			if (provider) return addSessionTab({ ...options, provider });
 			return executePreset(preset, options);
 		},
-		[addSessionTab, executePreset, sessionProvider],
+		[addSessionTab, executePreset, sessionProvider, linkedUrl, launchDesktop],
 	);
 	const runPresetOrSession = useCallback(
 		(preset: V2TerminalPresetRow, options?: PresetLaunchOptions) =>
@@ -612,7 +646,9 @@ function V2WorkspaceContent() {
 	}, [store]);
 
 	const openOllama = (target?: PaneLaunchTarget) =>
-		placeLaunchedPanes(store, [{ kind: "ollama", data: {} }], target);
+		linkedUrl
+			? launchDesktop("ollama", { paneTarget: target })
+			: placeLaunchedPanes(store, [{ kind: "ollama", data: {} }], target);
 
 	const launchAllAgents = useCallback(() => {
 		for (const preset of emptyStateAgents) {
@@ -639,9 +675,12 @@ function V2WorkspaceContent() {
 			},
 			onOpenTerminal: () => addTerminalTab(options),
 			onOpenBrowser: () => addBrowserTab(options),
-			onOpenOllama: isRemote ? undefined : () => openOllama(paneTarget),
+			onOpenOllama:
+				isRemote && !linkedUrl ? undefined : () => openOllama(paneTarget),
 			onOpenQuickOpen: handleQuickOpen,
-			onOpenSessions: openClaudeSessions,
+			onOpenSessions: linkedUrl
+				? () => setDesktopList(true)
+				: openClaudeSessions,
 		};
 	};
 
@@ -790,7 +829,9 @@ function V2WorkspaceContent() {
 											void launchAgentAs(preset, mode);
 										}}
 										onLaunchAll={launchAllAgents}
-										onOpenOllama={isRemote ? undefined : () => openOllama()}
+										onOpenOllama={
+											isRemote && !linkedUrl ? undefined : () => openOllama()
+										}
 										onOpenBrowser={addBrowserTab}
 										onOpenQuickOpen={handleQuickOpen}
 										onOpenTerminal={addTerminalTab}
@@ -804,6 +845,14 @@ function V2WorkspaceContent() {
 						</div>
 					</WorkspaceToolPanels>
 				</div>
+				{linkedUrl && (
+					<LinkedWorkspaceBar
+						workspaceId={workspaceId}
+						open={desktopList}
+						onOpenChange={setDesktopList}
+						onSelect={(ref) => void launchDesktop(ref)}
+					/>
+				)}
 				{tabsSlotEl &&
 					createPortal(
 						<div

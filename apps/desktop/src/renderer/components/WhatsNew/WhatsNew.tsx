@@ -1,5 +1,7 @@
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useSetSettingsSearchQuery } from "renderer/stores/settings-state";
 import { releaseHighlightsFor } from "shared/release-highlights";
 import { ReleaseGallery } from "./components/ReleaseGallery/ReleaseGallery";
 
@@ -7,6 +9,8 @@ const STORAGE_KEY = "gatedspace:whats-new:seen-version";
 export const OPEN_WHATS_NEW = "gatedspace:open-whats-new";
 
 export function WhatsNew() {
+	const navigate = useNavigate();
+	const setSearchQuery = useSetSettingsSearchQuery();
 	const { data: appVersion } = electronTrpc.diagnostics.appVersion.useQuery();
 	const version = appVersion?.version;
 	const isDev = appVersion?.isDev;
@@ -48,6 +52,11 @@ export function WhatsNew() {
 			onOpenChange={changeOpen}
 			version={version ?? ""}
 			entries={entries}
+			onOpenComputers={() => {
+				changeOpen(false);
+				setSearchQuery("");
+				void navigate({ to: "/settings/account" });
+			}}
 		/>
 	);
 }

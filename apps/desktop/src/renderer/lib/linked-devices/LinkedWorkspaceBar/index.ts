@@ -1,0 +1,1 @@
+export { LinkedWorkspaceBar } from "./LinkedWorkspaceBar";

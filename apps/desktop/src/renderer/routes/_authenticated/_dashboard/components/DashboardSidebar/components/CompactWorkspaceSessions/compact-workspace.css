@@ -72,6 +72,10 @@
 .compact-session-status[data-status="working"] {
 	background: var(--warning);
 }
+.compact-session-status[data-status="offline"] {
+	background: transparent;
+	outline: 1px solid var(--muted-foreground);
+}
 .compact-session-disclosure {
 	display: grid;
 	place-items: center;
@@ -124,6 +128,21 @@
 }
 .compact-workspace-open:hover {
 	background: var(--sidebar-accent);
+}
+.compact-workspace-open[data-linked] {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	grid-template-rows: 17px 14px;
+	align-content: center;
+	row-gap: 0;
+}
+.compact-workspace-open[data-linked] svg {
+	grid-row: span 2;
+}
+.compact-workspace-open[data-linked] .compact-workspace-branch {
+	max-width: 100%;
+	padding: 0;
+	background: transparent;
 }
 .compact-workspace-open strong {
 	font-size: 13px;

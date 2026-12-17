@@ -12,7 +12,7 @@
  */
 import { Spinner } from "@superset/ui/spinner";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 
 export const Route = createFileRoute(
@@ -22,12 +22,16 @@ export const Route = createFileRoute(
 function V2WorkspaceIndexPage() {
 	const navigate = useNavigate();
 	const { workspaces, isReady } = useHostWorkspaces();
+	const opening = useRef(false);
 
 	useEffect(() => {
-		// `isReady` gates only the EMPTY case: hosts answer at different times, so
-		// redirecting to the projects list before they have all reported would
-		// bounce someone off a workspace they do have.
-		if (!isReady && workspaces.length === 0) return;
+		// A pending navigation also renders the outgoing route. The host list can
+		// change identity on every render, so redirect only once per visit.
+		if (opening.current) return;
+		const lastViewedId = localStorage.getItem("lastViewedWorkspaceId");
+		const last = workspaces.find((workspace) => workspace.id === lastViewedId);
+		if (!isReady && !last && (lastViewedId || !workspaces.length)) return;
+		opening.current = true;
 
 		if (workspaces.length === 0) {
 			// Nothing to open yet — the projects list carries the "Add repository"
@@ -36,10 +40,7 @@ function V2WorkspaceIndexPage() {
 			return;
 		}
 
-		const lastViewedId = localStorage.getItem("lastViewedWorkspaceId");
-		const target =
-			workspaces.find((workspace) => workspace.id === lastViewedId) ??
-			workspaces[0];
+		const target = last ?? workspaces[0];
 		if (!target) return;
 
 		navigate({

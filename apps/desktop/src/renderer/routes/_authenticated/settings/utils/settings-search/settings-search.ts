@@ -4,6 +4,7 @@ import type { SettingsSection } from "renderer/stores/settings-state";
 export const SETTING_ITEM_ID = {
 	ACCOUNT_PROFILE: "account-profile",
 	ACCOUNT_SYNC: "account-sync",
+	ACCOUNT_COMPUTERS: "account-computers",
 	ACCOUNT_SIGNOUT: "account-signout",
 
 	ORGANIZATION_LOGO: "organization-logo",
@@ -122,6 +123,7 @@ export type SettingVariant = "v1" | "v2" | "shared";
 export const SETTING_ITEM_VARIANT: Record<SettingItemId, SettingVariant> = {
 	[SETTING_ITEM_ID.ACCOUNT_PROFILE]: "shared",
 	[SETTING_ITEM_ID.ACCOUNT_SYNC]: "shared",
+	[SETTING_ITEM_ID.ACCOUNT_COMPUTERS]: "shared",
 	[SETTING_ITEM_ID.ACCOUNT_SIGNOUT]: "shared",
 
 	[SETTING_ITEM_ID.ORGANIZATION_LOGO]: "shared",
@@ -225,6 +227,24 @@ export function isItemAllowedForVariant(
 }
 
 export const SETTINGS_ITEMS: SettingsItem[] = [
+	{
+		id: SETTING_ITEM_ID.ACCOUNT_COMPUTERS,
+		section: "account",
+		title: "Linked computers",
+		description:
+			"Open a desktop’s files, terminals and live agent sessions from a laptop",
+		keywords: [
+			"desktop",
+			"laptop",
+			"tailscale",
+			"pair",
+			"remote",
+			"host",
+			"sync",
+			"session",
+			"computer",
+		],
+	},
 	{
 		id: SETTING_ITEM_ID.ACCOUNT_SYNC,
 		section: "account",

@@ -12,7 +12,7 @@ import {
 	indentOnInput,
 } from "@codemirror/language";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, Transaction } from "@codemirror/state";
 import {
 	drawSelection,
 	dropCursor,
@@ -38,6 +38,7 @@ import { contourSelectionLayer } from "./extensions/contourSelectionLayer";
 import { buildFoldChevron } from "./extensions/foldChevron";
 import { buildFoldPlaceholder } from "./extensions/foldPlaceholder";
 import { selectionClassTogglePlugin } from "./extensions/selectionClassTogglePlugin";
+import { FileText } from "./file-text";
 import { loadLanguageSupport } from "./loadLanguageSupport";
 import { getCodeSyntaxHighlighting } from "./syntax-highlighting";
 
@@ -64,6 +65,7 @@ export function CodeEditor({
 }: CodeEditorProps) {
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const viewRef = useRef<EditorView | null>(null);
+	const fileRef = useRef<FileText | null>(null);
 	const languageCompartment = useRef(new Compartment()).current;
 	const themeCompartment = useRef(new Compartment()).current;
 	const editableCompartment = useRef(new Compartment()).current;
@@ -87,10 +89,13 @@ export function CodeEditor({
 	useEffect(() => {
 		if (!containerRef.current) return;
 
+		fileRef.current = new FileText(value);
 		const updateListener = EditorView.updateListener.of((update) => {
-			if (!update.docChanged) return;
-			if (isExternalUpdateRef.current) return;
-			onChangeRef.current?.(update.state.doc.toString());
+			if (!update.docChanged || isExternalUpdateRef.current) return;
+			const file = fileRef.current;
+			if (!file) return;
+			const next = file.apply(update.changes, update.startState.doc);
+			onChangeRef.current?.(next);
 		});
 
 		const saveKeymap = keymap.of([
@@ -167,6 +172,7 @@ export function CodeEditor({
 			}
 			adapter.dispose();
 			viewRef.current = null;
+			fileRef.current = null;
 		};
 	}, []);
 
@@ -174,8 +180,7 @@ export function CodeEditor({
 		const view = viewRef.current;
 		if (!view) return;
 
-		const currentValue = view.state.doc.toString();
-		if (currentValue === value) return;
+		if (fileRef.current?.value === value) return;
 
 		// Guarantee flag reset regardless of whether dispatch throws (e.g. view destroyed between null-check and dispatch).
 		isExternalUpdateRef.current = true;
@@ -186,7 +191,9 @@ export function CodeEditor({
 					to: view.state.doc.length,
 					insert: value,
 				},
+				annotations: Transaction.addToHistory.of(false),
 			});
+			fileRef.current = new FileText(value);
 		} finally {
 			isExternalUpdateRef.current = false;
 		}

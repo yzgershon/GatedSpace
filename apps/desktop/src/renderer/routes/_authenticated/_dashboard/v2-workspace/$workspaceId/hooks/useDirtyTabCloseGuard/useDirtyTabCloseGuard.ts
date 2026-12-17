@@ -41,12 +41,23 @@ export function useDirtyTabCloseGuard(): OnBeforeCloseTab {
 									const doc = getDocument(workspaceId, filePath);
 									if (!doc) continue;
 									const result = await doc.save();
-									if (result.status !== "saved") {
+									if (result.status !== "saved" || doc.dirty) {
 										resolve(false);
 										return;
 									}
 								}
-								resolve(true);
+								// While a later file was saving an earlier one could have
+								// been edited again in a different pane.
+								resolve(
+									!Object.values(tab.panes).some(
+										(pane) =>
+											pane.kind === "file" &&
+											getDocument(
+												workspaceId,
+												(pane.data as FilePaneData).filePath,
+											)?.dirty,
+									),
+								);
 							},
 						},
 						{

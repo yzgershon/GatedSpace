@@ -41,6 +41,7 @@ import {
 	subscribeCodexSession,
 } from "renderer/lib/codex-session/store";
 import { FileIcon } from "renderer/lib/fileIcons";
+import { LinkedPaneGate } from "renderer/lib/linked-devices/LinkedPaneGate";
 import { getBaseName } from "renderer/lib/pathBasename";
 import { renameSessionPane } from "renderer/lib/session-names";
 import { registerTerminalName } from "renderer/lib/terminal/session-naming";
@@ -172,8 +173,10 @@ export function usePaneRegistry({
 	workspaceCwd,
 	onReviewChanges,
 }: UsePaneRegistryOptions): PaneRegistry<PaneViewerData> {
-	const { workspace } = useWorkspace();
+	const { workspace, isLocal } = useWorkspace();
 	const workspaceId = workspace.id;
+	const hostId = workspace.hostId;
+	const remote = !isLocal;
 	const runAgent = workspaceTrpc.agents.run.useMutation();
 	const resumeAgent = workspaceTrpc.agents.resume.useMutation();
 	const collections = useCollections();
@@ -358,6 +361,7 @@ export function usePaneRegistry({
 				},
 			},
 			ollama: {
+				onRename: renameSessionPane,
 				getIcon: (ctx) => (
 					<span className="flex items-center gap-1.5">
 						<SessionStatusDot paneId={ctx.pane.id} />
@@ -365,26 +369,50 @@ export function usePaneRegistry({
 					</span>
 				),
 				getTabIcon: () => <SiOllama className="size-4" title="Ollama" />,
-				getTitle: (pane) => (pane.data as OllamaPaneData).title ?? "Ollama",
-				renderPane: (ctx) => (
-					<OllamaSession
-						key={ctx.pane.id}
-						paneId={ctx.pane.id}
-						data={ctx.pane.data as OllamaPaneData}
-						onUpdate={(patch) => {
-							const current = store.getState().getPane(ctx.pane.id)?.pane;
-							if (current?.kind === "ollama")
-								ctx.actions.updateData({ ...current.data, ...patch });
-						}}
-					/>
-				),
+				getTitle: (pane) => {
+					const data = pane.data as OllamaPaneData;
+					return data.linkedTitle?.trim() || data.title || "Ollama";
+				},
+				renderPane: (ctx) => {
+					const content = (
+						<OllamaSession
+							key={ctx.pane.id}
+							paneId={ctx.pane.id}
+							data={ctx.pane.data as OllamaPaneData}
+							onUpdate={(patch) => {
+								const current = store.getState().getPane(ctx.pane.id)?.pane;
+								if (current?.kind === "ollama")
+									ctx.actions.updateData({ ...current.data, ...patch });
+							}}
+						/>
+					);
+					return remote || ctx.pane.id.startsWith("linked_") ? (
+						<LinkedPaneGate
+							paneId={ctx.pane.id}
+							workspaceId={workspaceId}
+							hostId={hostId}
+							provider="ollama"
+						>
+							{content}
+						</LinkedPaneGate>
+					) : (
+						content
+					);
+				},
 				onAfterClose: (pane) => disposeOllamaPane(pane.id),
 			},
 			"claude-sessions": {
 				getIcon: () => <History className="size-3.5" />,
 				getTabIcon: () => <History className="size-3.5" />,
 				getTitle: () => "Sessions",
-				renderPane: () => <ClaudeSessionsPane onResume={resumeAgentSession} />,
+				renderPane: () =>
+					remote ? (
+						<p className="p-6 text-sm text-muted-foreground">
+							Choose a session from the desktop toolbar.
+						</p>
+					) : (
+						<ClaudeSessionsPane onResume={resumeAgentSession} />
+					),
 			},
 			/*
 			 * The working directory, in the pane's own header.
@@ -398,6 +426,7 @@ export function usePaneRegistry({
 			// Live VS Code-style Claude Code session (pane kind "session").
 			session: {
 				renderHeaderExtras: (ctx) =>
+					remote ||
 					(ctx.pane.data as SessionPaneData).provider === "gemini" ? null : (
 						<LiveCodeButton context={ctx} />
 					),
@@ -426,24 +455,33 @@ export function usePaneRegistry({
 				getTabIcon: (pane) => (
 					<SessionPaneIcon agentId={(pane.data as SessionPaneData).provider} />
 				),
-				getTitle: (pane) =>
-					(pane.data as SessionPaneData).provider === "codex"
-						? "Codex"
-						: (pane.data as SessionPaneData).provider === "gemini"
-							? "Gemini"
-							: "Claude",
+				getTitle: (pane) => {
+					const data = pane.data as SessionPaneData;
+					return (
+						data.linkedTitle?.trim() ||
+						(data.provider === "codex"
+							? "Codex"
+							: data.provider === "gemini"
+								? "Gemini"
+								: "Claude")
+					);
+				},
 				/*
 				 * Where the session is, and how full it is — the two things the
 				 * deleted meta strip carried that are per-pane and worth a glance
 				 * with four agents running at once.
 				 */
-				renderHeaderLead: (ctx) => (
-					<SessionFolderChip
-						paneId={ctx.pane.id}
-						fallbackCwd={(ctx.pane.data as SessionPaneData).cwd ?? workspaceCwd}
-					/>
-				),
+				renderHeaderLead: (ctx) =>
+					remote ? null : (
+						<SessionFolderChip
+							paneId={ctx.pane.id}
+							fallbackCwd={
+								(ctx.pane.data as SessionPaneData).cwd ?? workspaceCwd
+							}
+						/>
+					),
 				renderMenuHeader: (ctx) =>
+					remote ||
 					(ctx.pane.data as SessionPaneData).provider === "gemini" ? null : (
 							ctx.pane.data as SessionPaneData
 						).provider === "codex" ? (
@@ -488,9 +526,23 @@ export function usePaneRegistry({
 				}),
 				renderPane: (ctx: RendererContext<PaneViewerData>) => {
 					const data = ctx.pane.data as SessionPaneData;
+					const linked = remote || ctx.pane.id.startsWith("linked_");
+					const gate = (content: React.ReactNode) =>
+						linked ? (
+							<LinkedPaneGate
+								paneId={ctx.pane.id}
+								workspaceId={workspaceId}
+								hostId={hostId}
+								provider={data.provider ?? "claude"}
+							>
+								{content}
+							</LinkedPaneGate>
+						) : (
+							content
+						);
 					// Gemini owns its account and model controls via Antigravity ACP.
 					if (data.provider === "gemini")
-						return (
+						return gate(
 							<GeminiSessionPane
 								paneId={ctx.pane.id}
 								workspaceId={workspaceId}
@@ -504,43 +556,53 @@ export function usePaneRegistry({
 											resumeSessionId: sessionId,
 										});
 								}}
-							/>
+							/>,
 						);
 					const SessionComponent =
 						data.provider === "codex" ? CodexSessionPane : ClaudeSessionPane;
-					return (
+					const content = (
+						<SessionComponent
+							paneId={ctx.pane.id}
+							{...(data.linkedLaunch && data.provider !== "codex"
+								? { linkedLaunch: true }
+								: {})}
+							workspaceId={workspaceId}
+							// Drives the header's compact mode. With panes side by side
+							// there is no room for reset times and cost, and crowding them
+							// is what made the strip overlap the folder name.
+							paneCount={Object.keys(ctx.tab.panes).length}
+							// Only the focused pane shows the keyboard hint strip.
+							isActive={ctx.isActive}
+							model={data.model}
+							resumeSessionId={data.resumeSessionId}
+							{...(data.provider === "codex" && !linked
+								? { onReviewChanges }
+								: {})}
+							forkSession={data.forkSession}
+							cwdOverride={data.cwd}
+							// Persisted on the pane so a restored layout resumes the real
+							// conversation instead of opening a blank session.
+							onSessionId={(sessionId) =>
+								// A fork has its own id now, so drop the flag — reopening
+								// this pane later must resume it, not fork it again.
+								ctx.actions.updateData({
+									...data,
+									resumeSessionId: sessionId,
+									forkSession: undefined,
+								})
+							}
+						/>
+					);
+					return linked ? (
+						gate(content)
+					) : (
 						<LiveCodeLayout
 							paneId={ctx.pane.id}
 							workspaceId={workspaceId}
 							provider={data.provider === "codex" ? "codex" : "claude"}
 							cwd={data.cwd ?? workspaceCwd}
 						>
-							<SessionComponent
-								paneId={ctx.pane.id}
-								workspaceId={workspaceId}
-								// Drives the header's compact mode. With panes side by side
-								// there is no room for reset times and cost, and crowding them
-								// is what made the strip overlap the folder name.
-								paneCount={Object.keys(ctx.tab.panes).length}
-								// Only the focused pane shows the keyboard hint strip.
-								isActive={ctx.isActive}
-								model={data.model}
-								resumeSessionId={data.resumeSessionId}
-								{...(data.provider === "codex" ? { onReviewChanges } : {})}
-								forkSession={data.forkSession}
-								cwdOverride={data.cwd}
-								// Persisted on the pane so a restored layout resumes the real
-								// conversation instead of opening a blank session.
-								onSessionId={(sessionId) =>
-									// A fork has its own id now, so drop the flag — reopening
-									// this pane later must resume it, not fork it again.
-									ctx.actions.updateData({
-										...data,
-										resumeSessionId: sessionId,
-										forkSession: undefined,
-									})
-								}
-							/>
+							{content}
 						</LiveCodeLayout>
 					);
 				},
@@ -620,7 +682,7 @@ export function usePaneRegistry({
 										// Only proceed to close if the save succeeded; otherwise
 										// leave the pane open so the user can see the conflict /
 										// error state and retry.
-										resolve(result.status === "saved");
+										resolve(result.status === "saved" && !doc.dirty);
 									},
 								},
 								{
@@ -713,9 +775,13 @@ export function usePaneRegistry({
 					terminalRuntimeRegistry.dispose(terminalId);
 					killTerminalSessionSilently({ terminalId, workspaceId });
 				},
-				renderHeaderLead: (ctx) => (
-					<SessionFolderChip paneId={ctx.pane.id} fallbackCwd={workspaceCwd} />
-				),
+				renderHeaderLead: (ctx) =>
+					remote ? null : (
+						<SessionFolderChip
+							paneId={ctx.pane.id}
+							fallbackCwd={workspaceCwd}
+						/>
+					),
 				renderTitle: (ctx: RendererContext<PaneViewerData>) => (
 					<div className="flex min-w-0 items-center gap-1.5">
 						<TerminalSessionDropdown
@@ -885,6 +951,8 @@ export function usePaneRegistry({
 		}),
 		[
 			workspaceCwd,
+			hostId,
+			remote,
 			workspaceId,
 			clearWorkspaceRunTerminal,
 			clearShortcut,

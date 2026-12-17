@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { TiptapPromptEditor } from "renderer/components/PromptEditor/TiptapPromptEditor/TiptapPromptEditor";
 import { useHotkeyDisplay } from "renderer/hotkeys";
 import { terminalRuntimeRegistry } from "renderer/lib/terminal/terminal-runtime-registry";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import { TerminalPaneIcon } from "../TerminalPaneIcon";
 import { prepareTerminalSubmission } from "./prepareTerminalSubmission";
 
@@ -72,9 +73,10 @@ function TerminalRichInputInner({
 
 	// Deduped with the page-level workspace.get query; provides the cwd the
 	// mention popover uses to shorten paths.
+	const { hostReady } = useWorkspace();
 	const { data: workspaceStatus } = workspaceTrpc.workspace.get.useQuery(
 		{ id: workspaceId },
-		{ refetchOnWindowFocus: false, retry: false },
+		{ refetchOnWindowFocus: false, retry: false, enabled: hostReady },
 	);
 	const cwd = workspaceStatus?.worktreePath ?? "";
 

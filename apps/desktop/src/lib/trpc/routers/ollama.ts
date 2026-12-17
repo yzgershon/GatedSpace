@@ -51,7 +51,9 @@ export const createOllamaRouter = (manager = ollamaSessions) =>
 		downloadSize: publicProcedure
 			.input(choice)
 			.query(({ input }) => ollamaDownloadBytes(input.model)),
-		models: publicProcedure.query(() => manager.client.models()),
+		models: publicProcedure
+			.input(pane.optional())
+			.query(() => manager.client.models()),
 		stream: publicProcedure.input(pane).subscription(({ input }) => {
 			const encode = ollamaChatEvents();
 			return watch(manager, `change:${input.key}`, async () =>

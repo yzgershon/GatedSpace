@@ -1,4 +1,4 @@
-/** Verify downloaded public artifacts before publishing their draft release. */
+/** Verify local-only Windows builds. Published artifacts must supply GitHub metadata. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -17,6 +17,7 @@ import { REQUIRED_MARKERS } from "./personal-bundle";
 
 const { values } = parseArgs({
 	options: {
+		"local-package": { type: "boolean" },
 		version: { type: "string" },
 		arch: { type: "string" },
 		directory: { type: "string" },
@@ -26,7 +27,12 @@ const { values } = parseArgs({
 });
 assert.ok(values.version && /^\d+\.\d+\.\d+$/.test(values.version));
 assert.ok(values.arch === "x64" || values.arch === "arm64");
-assert.ok(values.directory && values.metadata && values.receipt);
+assert.ok(values.directory && values.receipt);
+const localPackage = !!values["local-package"];
+assert.ok(
+	localPackage ? !values.metadata : !!values.metadata,
+	"Supply GitHub --metadata or explicitly verify a private --local-package",
+);
 const { version, arch } = values;
 const root = resolve(import.meta.dir, "../..");
 const desktopRequire = createRequire(join(root, "apps/desktop/package.json"));
@@ -36,6 +42,10 @@ const builderRequire = createRequire(
 const dependencies = createRequire(builderRequire.resolve("app-builder-lib"));
 const seven = (dependencies("7zip-bin") as { path7za: string }).path7za;
 const directory = resolve(values.directory);
+if (localPackage) {
+	assert.equal(arch, "x64");
+	assert.equal(directory, join(root, "apps/desktop/release"));
+}
 const yaml = dependencies("js-yaml") as {
 	load: (input: string) => {
 		version: string;
@@ -192,32 +202,67 @@ const sha256 = await hash(installer),
 	size = statSync(installer).size;
 assert.equal(asset.size, size);
 assert.equal(asset.sha512, sha512);
-const metadata = JSON.parse(readFileSync(values.metadata, "utf8")) as {
-	tag_name: string;
-	assets: { name: string; digest: string; size: number }[];
-};
-assert.equal(metadata.tag_name, `desktop-v${version}`);
-if (name === stableName) {
+const blockmapHash = await hash(`${installer}.blockmap`);
+if (localPackage) {
+	// A direct transfer has no GitHub draft. Check against the unpacked
+	// output and independently rebuild the differential update map.
+	assert.equal(name, stableName);
 	assert.deepEqual(
 		manifest.files.map((file) => file.url),
-		[name],
+		[stableName],
 	);
-	assert.deepEqual(
-		metadata.assets
-			.filter((file) => file.name.endsWith(".exe"))
-			.map((file) => file.name),
-		[name],
+	for (const path of ["GatedSpace.exe", "resources/app.asar"]) {
+		assert.equal(
+			await hash(join(inspection, path)),
+			await hash(join(directory, "win-unpacked", path)),
+			`Packaged ${path} differs from the x64 build`,
+		);
+	}
+	const builder = createRequire(dependencies.resolve("builder-util"));
+	const { appBuilderPath } = builder("app-builder-bin") as {
+		appBuilderPath: string;
+	};
+	const regenerated = join(inspection, "recomputed.blockmap");
+	const result = spawnSync(
+		appBuilderPath,
+		["blockmap", "--input", installer, "--output", regenerated],
+		{ windowsHide: true },
 	);
+	assert.equal(result.status, 0, "Cannot regenerate local installer blockmap");
+	assert.equal(
+		blockmapHash,
+		await hash(regenerated),
+		"Installer blockmap differs",
+	);
+} else {
+	assert.ok(values.metadata);
+	const metadata = JSON.parse(readFileSync(values.metadata, "utf8")) as {
+		tag_name: string;
+		assets: { name: string; digest: string; size: number }[];
+	};
+	assert.equal(metadata.tag_name, `desktop-v${version}`);
+	if (name === stableName) {
+		assert.deepEqual(
+			manifest.files.map((file) => file.url),
+			[name],
+		);
+		assert.deepEqual(
+			metadata.assets
+				.filter((file) => file.name.endsWith(".exe"))
+				.map((file) => file.name),
+			[name],
+		);
+	}
+	for (const file of new Set([name, stableName])) {
+		const remote = metadata.assets.find((asset) => asset.name === file);
+		assert.equal(remote?.digest, `sha256:${sha256}`);
+		assert.equal(remote?.size, size);
+	}
+	const blockmap = metadata.assets.find(
+		(asset) => asset.name === `${name}.blockmap`,
+	);
+	assert.equal(blockmap?.digest, `sha256:${blockmapHash}`);
 }
-for (const file of new Set([name, stableName])) {
-	const remote = metadata.assets.find((asset) => asset.name === file);
-	assert.equal(remote?.digest, `sha256:${sha256}`);
-	assert.equal(remote?.size, size);
-}
-const blockmap = metadata.assets.find(
-	(asset) => asset.name === `${name}.blockmap`,
-);
-assert.equal(blockmap?.digest, `sha256:${await hash(`${installer}.blockmap`)}`);
 const report = {
 	ok: true,
 	version,
@@ -231,7 +276,10 @@ const report = {
 	nativeArchitectures: true,
 	privateGit: gitPin.version,
 	bundledDictationFiles: Object.keys(flow.files).length,
-	manifestAndGitHubDigests: true,
+	manifestAndGitHubDigests: !localPackage,
+	...(localPackage
+		? { localPackage, blockmapSha256: blockmapHash, unpackedMatch: true }
+		: {}),
 };
 writeFileSync(values.receipt, JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report));

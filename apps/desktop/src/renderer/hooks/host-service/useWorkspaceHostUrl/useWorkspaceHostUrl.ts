@@ -1,6 +1,8 @@
 import { buildHostRoutingKey } from "@superset/shared/host-routing";
 import { useMemo } from "react";
 import { useRelayUrl } from "renderer/hooks/useRelayUrl";
+import { useLinkedHostUrl } from "renderer/lib/linked-devices/store";
+import { LOCAL_ORG_ID } from "renderer/lib/local-mode";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
 
@@ -28,6 +30,7 @@ export function useWorkspaceHostTarget(
 		? (workspaces.find((w) => w.id === workspaceId) ?? null)
 		: null;
 
+	const linkedUrl = useLinkedHostUrl(match?.hostId);
 	return useMemo(() => {
 		if (!workspaceId || (!isReady && !match)) return { status: "loading" };
 		if (!match) return { status: "not-found" };
@@ -42,14 +45,24 @@ export function useWorkspaceHostTarget(
 			}
 			return { status: "local-starting", hostId: match.hostId };
 		}
+		if (match.organizationId === LOCAL_ORG_ID && !linkedUrl)
+			return { status: "loading" };
 		const routingKey = buildHostRoutingKey(match.organizationId, match.hostId);
 		return {
 			status: "ready",
 			kind: "remote",
 			hostId: match.hostId,
-			url: `${relayUrl}/hosts/${routingKey}`,
+			url: linkedUrl ?? `${relayUrl}/hosts/${routingKey}`,
 		};
-	}, [workspaceId, isReady, match, machineId, activeHostUrl, relayUrl]);
+	}, [
+		workspaceId,
+		isReady,
+		match,
+		machineId,
+		activeHostUrl,
+		relayUrl,
+		linkedUrl,
+	]);
 }
 
 /**

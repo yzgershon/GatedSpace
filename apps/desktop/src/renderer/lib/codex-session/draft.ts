@@ -4,6 +4,7 @@ import {
 	IMAGE_LIMIT_MESSAGE,
 	MAX_CHAT_IMAGES,
 } from "shared/image-attachments";
+import { linkedPane } from "shared/linked-devices";
 import { CodexPreferenceStore } from "./preferences";
 
 export interface CodexDraft {
@@ -48,6 +49,8 @@ export function updateCodexDraft(
 	for (const fn of listeners.get(key) ?? []) fn();
 }
 export function bindCodexDraftSession(key: string, threadId: string) {
+	const link = linkedPane(key);
+	if (link) threadId = `${link.machineId}:${threadId}`;
 	if (sessions.get(key) === threadId) return;
 	const saved = preferences.bind(key, threadId);
 	sessions.set(key, threadId);

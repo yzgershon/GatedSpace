@@ -10,6 +10,7 @@ import { toast } from "@superset/ui/sonner";
 import { Clipboard, Copy, FolderOpen } from "lucide-react";
 import { useCopyToClipboard } from "renderer/hooks/useCopyToClipboard";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 
 interface PathActionsMenuItemsProps {
 	absolutePath: string;
@@ -23,6 +24,7 @@ export function PathActionsMenuItems({
 	menuType = "context",
 }: PathActionsMenuItemsProps) {
 	const { copyToClipboard } = useCopyToClipboard();
+	const { isLocal } = useWorkspace();
 
 	const handleCopy = (path: string, successMessage: string) => {
 		toast.promise(copyToClipboard(path), {
@@ -33,6 +35,7 @@ export function PathActionsMenuItems({
 	};
 
 	const handleRevealInFinder = async () => {
+		if (!isLocal) return;
 		try {
 			await electronTrpcClient.external.openInFinder.mutate(absolutePath);
 		} catch (error) {
@@ -45,11 +48,15 @@ export function PathActionsMenuItems({
 	if (menuType === "dropdown") {
 		return (
 			<>
-				<DropdownMenuItem onSelect={handleRevealInFinder}>
-					<FolderOpen />
-					Reveal in File Explorer
-				</DropdownMenuItem>
-				<DropdownMenuSeparator />
+				{isLocal && (
+					<>
+						<DropdownMenuItem onSelect={handleRevealInFinder}>
+							<FolderOpen />
+							Reveal in File Explorer
+						</DropdownMenuItem>
+						<DropdownMenuSeparator />
+					</>
+				)}
 				<DropdownMenuItem
 					onSelect={() => handleCopy(absolutePath, "Path copied")}
 				>
@@ -70,11 +77,15 @@ export function PathActionsMenuItems({
 
 	return (
 		<>
-			<ContextMenuItem onSelect={handleRevealInFinder}>
-				<FolderOpen />
-				Reveal in File Explorer
-			</ContextMenuItem>
-			<ContextMenuSeparator />
+			{isLocal && (
+				<>
+					<ContextMenuItem onSelect={handleRevealInFinder}>
+						<FolderOpen />
+						Reveal in File Explorer
+					</ContextMenuItem>
+					<ContextMenuSeparator />
+				</>
+			)}
 			<ContextMenuItem onSelect={() => handleCopy(absolutePath, "Path copied")}>
 				<Clipboard />
 				Copy Path

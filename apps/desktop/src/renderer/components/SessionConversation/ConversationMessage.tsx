@@ -43,7 +43,7 @@ export const ConversationMessage = memo(function ConversationMessage({
 		>
 			{at !== undefined && <MessageTime at={at} />}
 			{attachments}
-			{user ? <p>{text}</p> : <CommentMarkdown body={text} />}
+			{user ? <p>{text}</p> : <CommentMarkdown body={text} sessionImages />}
 			{!user && !commentary && (
 				<button
 					type="button"

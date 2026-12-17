@@ -5,6 +5,7 @@ import { FaGithub } from "react-icons/fa";
 import {
 	LuExternalLink,
 	LuGlobe,
+	LuMonitor,
 	LuPencil,
 	LuTriangleAlert,
 } from "react-icons/lu";
@@ -28,6 +29,8 @@ export function DashboardSidebarWorkspaceHoverCardContent({
 	const {
 		name,
 		branch,
+		linkedComputer,
+		hostIsOnline,
 		pullRequest,
 		repoUrl,
 		branchExistsOnRemote,
@@ -41,7 +44,9 @@ export function DashboardSidebarWorkspaceHoverCardContent({
 	const hasOpenPRShortcut = !(
 		openPRDisplay.length === 1 && openPRDisplay[0] === "Unassigned"
 	);
-	const hasCustomAlias = !!name && name !== branch;
+	const hasCustomAlias =
+		!!name &&
+		(name !== branch || (workspace.type === "main" && !!linkedComputer));
 
 	const previewButton = previewUrl ? (
 		<Button
@@ -60,13 +65,24 @@ export function DashboardSidebarWorkspaceHoverCardContent({
 	return (
 		<div className="space-y-3">
 			<div className="space-y-1.5">
-				{hasCustomAlias && <div className="text-sm font-medium">{name}</div>}
+				{hasCustomAlias && (
+					<div className="text-sm font-medium break-words">{name}</div>
+				)}
+				{linkedComputer && (
+					<div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+						<LuMonitor className="size-3.5 shrink-0 text-primary" aria-hidden />
+						<span className="min-w-0 break-words">
+							{linkedComputer}
+							{hostIsOnline === false && " · Offline"}
+						</span>
+					</div>
+				)}
 				<div className="space-y-0.5">
 					<span className="text-[10px] uppercase tracking-wide text-muted-foreground">
 						Branch
 					</span>
 					<div className="flex items-center gap-1.5">
-						{onEditBranchClick ? (
+						{onEditBranchClick && !linkedComputer ? (
 							<button
 								type="button"
 								onClick={() => onEditBranchClick(branch)}

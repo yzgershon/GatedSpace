@@ -359,11 +359,6 @@ export class ClaudeSessionManager extends EventEmitter {
 	/** Spawn a session for `key`. No-op if one already exists for that key. */
 	start(key: string, opts: ClaudeSessionOptions, strictResume = false): void {
 		if (this.sessions.has(key)) return;
-		this.quietEfforts.set(key, new QuietEffortUpdates());
-		this.contexts.set(key, { cwd: opts.cwd, workspaceId: opts.workspaceId });
-		sessionEvents.open(key, "claude", opts.workspaceId);
-		this.turnNotifications.clear(key);
-
 		/*
 		 * A `/swap` onto an account that cannot see this session's transcript.
 		 *
@@ -428,6 +423,11 @@ export class ClaudeSessionManager extends EventEmitter {
 				"This conversation is open in another pane. Continue there instead.",
 			);
 		const options = blocked ? { ...opts, forkSession: true } : opts;
+		// Only announce a live process once all strict resume checks pass.
+		this.quietEfforts.set(key, new QuietEffortUpdates());
+		this.contexts.set(key, { cwd: opts.cwd, workspaceId: opts.workspaceId });
+		sessionEvents.open(key, "claude", opts.workspaceId);
+		this.turnNotifications.clear(key);
 		this.options.set(key, options);
 		sessionNames.open(
 			{
@@ -897,6 +897,22 @@ export class ClaudeSessionManager extends EventEmitter {
 	}
 	getContext(key: string) {
 		return this.contexts.get(key);
+	}
+	getSessionMode(key: string) {
+		return this.options.get(key)?.permissionMode;
+	}
+	getAttachment(key: string) {
+		const options = this.options.get(key);
+		if (!options || !this.hasSession(key)) return null;
+		return {
+			configDir: options.configDir,
+			sessionId: this.sessionIds.get(key) ?? options.resumeSessionId,
+			mode: options.permissionMode,
+			effort: this.getSessionEffort(key),
+		};
+	}
+	getSessionEffort(key: string) {
+		return this.efforts.get(key);
 	}
 
 	/**

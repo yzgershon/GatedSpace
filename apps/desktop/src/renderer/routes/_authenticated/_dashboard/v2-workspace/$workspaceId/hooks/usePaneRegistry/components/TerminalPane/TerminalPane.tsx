@@ -22,6 +22,7 @@ import {
 	useTerminalFilePolicy,
 	useTerminalUrlPolicy,
 } from "renderer/lib/clickPolicy";
+import { useDeviceLinks } from "renderer/lib/linked-devices/store";
 import {
 	type ConnectionState,
 	terminalRuntimeRegistry,
@@ -33,6 +34,7 @@ import type {
 	TerminalPaneData,
 } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/types";
 import { openUrlInV2Workspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/utils/openUrlInV2Workspace";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import { useWorkspaceWsUrl } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceTrpcProvider/WorkspaceTrpcProvider";
 import { useTheme } from "renderer/stores/theme";
 import { resolveTerminalThemeType } from "renderer/stores/theme/utils";
@@ -70,6 +72,11 @@ export function TerminalPane({
 	const { hint, showHint } = useLinkClickHint();
 	const openInExternalEditor = useOpenInExternalEditor(workspaceId);
 	const paneData = ctx.pane.data as TerminalPaneData;
+	const { workspace, hostReady } = useWorkspace();
+	const linkedComputer = useDeviceLinks((s) =>
+		s.desktop?.machineId === workspace.hostId ? s.desktop?.name : undefined,
+	);
+	const linkedHostReady = linkedComputer ? hostReady : undefined;
 	const { terminalId } = paneData;
 	useTerminalSessionName(workspaceId, terminalId);
 	const terminalInstanceId = ctx.pane.id;
@@ -130,6 +137,8 @@ export function TerminalPane({
 		[terminalId, terminalInstanceId],
 	);
 	const connectionState = useSyncExternalStore(subscribe, getSnapshot);
+	const inputPaused =
+		!!linkedComputer && (!hostReady || connectionState !== "open");
 
 	// DOM-first lifecycle (VSCode/Tabby pattern):
 	//   1. mount() attaches xterm to the container synchronously — terminal
@@ -155,16 +164,28 @@ export function TerminalPane({
 			terminalInstanceId,
 		);
 
-		terminalRuntimeRegistry.connect(
-			terminalId,
-			websocketUrlRef.current,
-			terminalInstanceId,
-		);
-
 		return () => {
 			terminalRuntimeRegistry.detach(terminalId, terminalInstanceId);
 		};
 	}, [terminalId, terminalInstanceId]);
+
+	useEffect(() => {
+		terminalRuntimeRegistry.connect(
+			terminalId,
+			websocketUrlRef.current,
+			terminalInstanceId,
+			linkedHostReady,
+		);
+	}, [terminalId, terminalInstanceId, linkedHostReady]);
+
+	useEffect(() => {
+		if (!linkedComputer) return;
+		const terminal = terminalRuntimeRegistry.getTerminal(
+			terminalId,
+			terminalInstanceId,
+		);
+		if (terminal) terminal.options.disableStdin = inputPaused;
+	}, [terminalId, terminalInstanceId, linkedComputer, inputPaused]);
 
 	useEffect(() => {
 		if (!ctx.isActive) return;
@@ -423,7 +444,7 @@ export function TerminalPane({
 		event.preventDefault();
 		dragCounterRef.current = 0;
 		setIsDropActive(false);
-		if (connectionState === "closed") return;
+		if (inputPaused || connectionState === "closed") return;
 		const text = resolveDroppedText(event.dataTransfer);
 		if (!text) return;
 		terminalRuntimeRegistry
@@ -435,6 +456,9 @@ export function TerminalPane({
 	return (
 		<div
 			role="application"
+			data-terminal-state={
+				inputPaused && !hostReady ? "offline" : connectionState
+			}
 			className="relative flex h-full w-full flex-col p-2"
 			style={{ backgroundColor: appearance.background }}
 			onDragEnter={handleDragEnter}
@@ -474,23 +498,32 @@ export function TerminalPane({
 				 */}
 				<ScrollToBottomButton terminal={terminal} />
 			</div>
-			<TerminalRichInput
-				workspaceId={workspaceId}
-				terminalId={terminalId}
-				terminalInstanceId={terminalInstanceId}
-				isOpen={isRichInputOpen}
-				onClose={closeRichInput}
-			/>
+			<div className="contents" inert={inputPaused}>
+				<TerminalRichInput
+					workspaceId={workspaceId}
+					terminalId={terminalId}
+					terminalInstanceId={terminalInstanceId}
+					isOpen={isRichInputOpen}
+					onClose={closeRichInput}
+				/>
+			</div>
 			<div
 				className={cn(
 					"pointer-events-none absolute inset-0 bg-primary/10 transition-opacity duration-100",
 					isDropActive ? "opacity-75" : "opacity-0",
 				)}
 			/>
-			{connectionState === "closed" && (
-				<div className="flex items-center gap-2 border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
-					<span>Disconnected</span>
-				</div>
+			{(inputPaused || connectionState === "closed") && (
+				<output className="flex items-center gap-2 border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
+					<span className="select-text cursor-text break-words">
+						{!linkedComputer ||
+						terminalRuntimeRegistry.hasEnded(terminalId, terminalInstanceId)
+							? "Disconnected"
+							: hostReady
+								? `Connecting to terminal on ${linkedComputer}… Input paused.`
+								: `Waiting for ${linkedComputer}… Input paused.`}
+					</span>
+				</output>
 			)}
 			<LinkHoverHint
 				hoverLabel={resolveHoverLabel(hoveredLink, filePolicy, urlPolicy)}

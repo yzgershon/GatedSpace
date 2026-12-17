@@ -13,6 +13,8 @@ import type { StoreApi } from "zustand/vanilla";
 export function paneNameRef(
 	pane: Pane<PaneViewerData>,
 ): SessionNameRef | undefined {
+	if (pane.id.startsWith("linked_")) return;
+	if (pane.kind === "ollama") return { provider: "ollama", key: pane.id };
 	if (pane.kind === "terminal")
 		return {
 			provider: "terminal",

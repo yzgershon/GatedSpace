@@ -30,6 +30,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSkinTokens } from "renderer/hooks/useSkinTokens";
 import { getHostTrpcClient } from "renderer/lib/host-trpc-client";
+import { DesktopRenameDialog } from "renderer/lib/linked-devices/DesktopRenameDialog";
 import {
 	DEFAULT_COLS,
 	DEFAULT_ROWS,
@@ -37,6 +38,7 @@ import {
 import { OrganizationDropdown } from "renderer/routes/_authenticated/_dashboard/components/TopBar/components/OrganizationDropdown";
 import { useDashboardSidebarState } from "renderer/routes/_authenticated/hooks/useDashboardSidebarState";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
+import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
 import { useInlineWorkspacePortsEnabled } from "renderer/stores/inline-workspace-ports";
 import { useSidebarPanelStore } from "renderer/stores/sidebar-panel";
@@ -124,6 +126,13 @@ const SortableProjectWrapper = memo(function SortableProjectWrapper({
 			 * grouping and the rule just marks the seam.
 			 */
 			className="workspace-collection"
+			data-desktop={
+				project.linkedWorkspace
+					? project.linkedWorkspace.hostIsOnline === false
+						? "offline"
+						: "online"
+					: undefined
+			}
 			ref={setNodeRef}
 			style={{
 				transform: CSS.Translate.toString(transform),
@@ -150,7 +159,9 @@ const SortableProjectWrapper = memo(function SortableProjectWrapper({
 				onWorkspaceHover={onWorkspaceHover}
 				onToggleCollapse={onToggleCollapse}
 				dragHandleListeners={listeners}
-				dragHandleAttributes={attributes}
+				dragHandleAttributes={
+					attributes["aria-disabled"] ? undefined : attributes
+				}
 			/>
 		</div>
 	);
@@ -178,12 +189,18 @@ export function DashboardSidebar({
 		shellChrome,
 	} = useSkinTokens();
 	const matchRoute = useMatchRoute();
-	const { activeHostUrl } = useLocalHostService();
+	const { activeHostUrl, machineId } = useLocalHostService();
+	const { workspaces: hostWorkspaces, linkHint } = useHostWorkspaces();
 	const inlineWorkspacePortsEnabled = useInlineWorkspacePortsEnabled();
 	const collections = useCollections();
 	const { workspaceId: activeWorkspaceId } = useParams({ strict: false }) as {
 		workspaceId?: string;
 	};
+	const isLocalWorkspace =
+		!!machineId &&
+		hostWorkspaces.some(
+			(w) => w.id === activeWorkspaceId && w.hostId === machineId,
+		);
 
 	/**
 	 * Open a session from the rail into the workspace you're in.
@@ -212,6 +229,12 @@ export function DashboardSidebar({
 				});
 				return;
 			}
+			if (activeWorkspaceId && !isLocalWorkspace) {
+				toast.info(
+					"Open a workspace on this PC to resume a local session. Use Desktop sessions to open a linked conversation.",
+				);
+				return;
+			}
 			if (request.mode === "fork") {
 				toast.info(
 					"This session is already running or its status is still loading.",
@@ -236,7 +259,7 @@ export function DashboardSidebar({
 			}
 			navigate({ to: "/v2-workspaces" });
 		},
-		[activeWorkspaceId, collections, navigate],
+		[activeWorkspaceId, collections, navigate, isLocalWorkspace],
 	);
 
 	/**
@@ -269,6 +292,10 @@ export function DashboardSidebar({
 				navigate({ to: "/v2-workspaces" });
 				return;
 			}
+			if (!isLocalWorkspace) {
+				toast.info("Choose a workspace on this PC to resume a local terminal.");
+				return;
+			}
 			const client = getHostTrpcClient(activeHostUrl);
 			if (!client) return;
 
@@ -292,7 +319,7 @@ export function DashboardSidebar({
 				navigate({ to: "/v2-workspaces" });
 			}
 		},
-		[activeWorkspaceId, activeHostUrl, collections, navigate],
+		[activeWorkspaceId, activeHostUrl, collections, navigate, isLocalWorkspace],
 	);
 
 	const activePanel = useSidebarPanelStore((state) => state.activePanel);
@@ -365,7 +392,9 @@ export function DashboardSidebar({
 			const projectMatches = project.name.toLowerCase().includes(query);
 			const matches = (workspace: DashboardSidebarWorkspace) =>
 				projectMatches ||
-				`${workspace.name} ${workspace.branch}`.toLowerCase().includes(query);
+				`${workspace.name} ${workspace.branch} ${workspace.linkedComputer ?? ""}`
+					.toLowerCase()
+					.includes(query);
 			const children = project.children.flatMap<DashboardSidebarProjectChild>(
 				(child) => {
 					if (child.type === "workspace")
@@ -457,6 +486,7 @@ export function DashboardSidebar({
 
 	return (
 		<DashboardSidebarSectionRenameProvider>
+			<DesktopRenameDialog />
 			<DashboardSidebarHoverProvider>
 				<DashboardSidebarPortsProvider enabled={!isCollapsed}>
 					<DashboardSidebarHoverCardOverlay>
@@ -597,7 +627,10 @@ export function DashboardSidebar({
 													{showSkeleton ? <DashboardSidebarSkeleton /> : null}
 													{!showSkeleton && orderedGroups.length === 0 ? (
 														<div className="px-5 py-8 text-sm text-muted-foreground">
-															<p>No workspaces to show yet.</p>
+															<p className="break-words" aria-live="polite">
+																{linkHint?.title ??
+																	"No workspaces to show yet."}
+															</p>
 															<button
 																type="button"
 																className="mt-3 text-foreground underline underline-offset-4"
@@ -670,13 +703,16 @@ export function DashboardSidebar({
 											{!isCollapsed && !inlineWorkspacePortsEnabled && (
 												<DashboardSidebarPortsList />
 											)}
-											{!isCollapsed && activeV2Project && activeHostUrl && (
-												<V2SetupScriptCard
-													hostUrl={activeHostUrl}
-													projectId={activeV2Project.id}
-													projectName={activeV2Project.name}
-												/>
-											)}
+											{!isCollapsed &&
+												isLocalWorkspace &&
+												activeV2Project &&
+												activeHostUrl && (
+													<V2SetupScriptCard
+														hostUrl={activeHostUrl}
+														projectId={activeV2Project.id}
+														projectName={activeV2Project.name}
+													/>
+												)}
 										</>
 									)}
 									{/*

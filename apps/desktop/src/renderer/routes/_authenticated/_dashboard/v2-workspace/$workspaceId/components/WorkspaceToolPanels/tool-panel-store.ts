@@ -55,15 +55,22 @@ export function panelButtonOwner(layout: LayoutNode): string {
 export function createToolPanels({
 	key,
 	storage,
+	onLayoutSaved,
 	createTerminal,
 	cwd,
 	getSessionData,
+	openSideSession,
 }: {
 	key: string;
 	storage?: Pick<Storage, "getItem" | "setItem">;
+	onLayoutSaved?: () => void;
 	createTerminal: () => Promise<string>;
 	cwd?: string;
 	getSessionData?: () => SessionPaneData;
+	openSideSession?: (
+		data: SessionPaneData,
+		place: (pane: CreatePaneInput<PaneViewerData>) => void,
+	) => Promise<void>;
 }) {
 	let layout: WorkspaceState<PaneViewerData> = {
 		version: 1,
@@ -148,6 +155,12 @@ export function createToolPanels({
 		return tabId;
 	}
 	async function open(side: ToolPlacement, kind: ToolKind) {
+		if (kind === "session" && openSideSession) {
+			await openSideSession(getSessionData?.() ?? { cwd }, (pane) =>
+				add(side, pane),
+			);
+			return;
+		}
 		if (kind === "terminal") setOpen(side, true);
 		if (kind === "files" || kind === "changes") {
 			const existing = store
@@ -293,17 +306,19 @@ export function createToolPanels({
 		}
 		function flush() {
 			clearTimeout(timer);
+			if (!storage) return;
 			const { focus: _focus, ...panels } = state.getState();
 			const { tabs, activeTabId } = store.getState();
 			try {
-				storage?.setItem(
-					key,
-					JSON.stringify({
-						version: 1,
-						...panels,
-						layout: { version: 1, tabs, activeTabId },
-					}),
-				);
+				const serialized = JSON.stringify({
+					version: 1,
+					...panels,
+					layout: { version: 1, tabs, activeTabId },
+				});
+				// Changing focus alone doesn't need a linked storage flush.
+				if (onLayoutSaved && storage.getItem(key) === serialized) return;
+				storage.setItem(key, serialized);
+				onLayoutSaved?.();
 			} catch (error) {
 				console.error("Could not save workspace tool panels", error);
 			}

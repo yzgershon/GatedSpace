@@ -355,7 +355,19 @@ export function connect(
 	transport: TerminalTransport,
 	terminal: XTerm,
 	wsUrl: string,
+	linkedHostReady?: boolean,
 ) {
+	// A paired PC keeps the same loopback URL while the actual desktop is
+	// unreachable. Suspend the socket and its backoff without disposing the
+	// PTY. The next ready signal can then attach immediately, even after a
+	// long pause. Never restart an exited shell on a link status change.
+	if (linkedHostReady !== undefined) {
+		if (transport._terminated) return;
+		if (!linkedHostReady) {
+			if (transport.currentUrl) disconnect(transport);
+			return;
+		}
+	}
 	// Idempotent: skip if already connected/connecting to the same endpoint.
 	const isActive =
 		transport.connectionState === "open" ||
@@ -601,8 +613,9 @@ export function disconnect(transport: TerminalTransport) {
 	cancelReconnect(transport);
 	teardownLiveness(transport);
 	if (transport.socket) {
-		transport.socket.close();
+		const socket = transport.socket;
 		transport.socket = null;
+		socket.close();
 	}
 	transport._writeCoalescer?.dispose();
 	transport._writeCoalescer = null;

@@ -4,6 +4,7 @@ import { usePresetIcon } from "renderer/assets/app-icons/preset-icons";
 import { SessionWelcome } from "renderer/components/SessionWelcome";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import type { GeminiSessionSnapshot } from "shared/gemini-session";
+import { linkedPane } from "shared/linked-devices";
 import { GeminiComposer } from "./components/GeminiComposer";
 import { GeminiPermissionCard } from "./components/GeminiPermissionCard";
 import { GeminiTimelineItem } from "./components/GeminiTimeline";
@@ -64,19 +65,20 @@ export function GeminiSession({
 				},
 			},
 		);
-		void electronTrpcClient.geminiSession.start
-			.mutate({
-				key: paneId,
-				cwd,
-				workspaceId,
-				resumeSessionId: initialId.current,
-			})
-			.then((next) => {
-				if (active && !streamed) setState(next);
-			})
-			.catch((e) => {
-				if (active) setError(e.message);
-			});
+		if (!linkedPane(paneId))
+			void electronTrpcClient.geminiSession.start
+				.mutate({
+					key: paneId,
+					cwd,
+					workspaceId,
+					resumeSessionId: initialId.current,
+				})
+				.then((next) => {
+					if (active && !streamed) setState(next);
+				})
+				.catch((e) => {
+					if (active) setError(e.message);
+				});
 		return () => {
 			active = false;
 			subscription.unsubscribe();
@@ -145,7 +147,9 @@ export function GeminiSession({
 										? "Finish Google sign-in in your browser."
 										: "Use the Gemini models included with your Google plan."}
 							</p>
-							{setup ? (
+							{linkedPane(paneId) ? (
+								<p>Finish setup on the desktop running this workspace.</p>
+							) : setup ? (
 								<>
 									<a
 										className="gemini-action"

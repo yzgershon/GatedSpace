@@ -8,12 +8,15 @@ import {
 import {
 	LuFolderOpen,
 	LuFolderPlus,
+	LuMonitor,
 	LuPencil,
 	LuSettings,
 	LuX,
 } from "react-icons/lu";
 
 interface DashboardSidebarProjectContextMenuProps {
+	computer?: string;
+	onDesktopSession?: () => void;
 	onCreateSection: () => void;
 	onOpenInFinder: () => void;
 	onOpenSettings: () => void;
@@ -23,6 +26,8 @@ interface DashboardSidebarProjectContextMenuProps {
 }
 
 export function DashboardSidebarProjectContextMenu({
+	computer,
+	onDesktopSession,
 	onCreateSection,
 	onOpenInFinder,
 	onOpenSettings,
@@ -36,17 +41,26 @@ export function DashboardSidebarProjectContextMenu({
 			<ContextMenuContent onCloseAutoFocus={(event) => event.preventDefault()}>
 				<ContextMenuItem onSelect={onRename}>
 					<LuPencil className="size-4 mr-2" />
-					Rename
+					{computer ? "Rename project" : "Rename"}
 				</ContextMenuItem>
 				<ContextMenuSeparator />
-				<ContextMenuItem onSelect={onOpenInFinder}>
-					<LuFolderOpen className="size-4 mr-2" />
-					Open in File Explorer
-				</ContextMenuItem>
-				<ContextMenuItem onSelect={onOpenSettings}>
-					<LuSettings className="size-4 mr-2" />
-					Project Settings
-				</ContextMenuItem>
+				{computer ? (
+					<ContextMenuItem onSelect={onDesktopSession}>
+						<LuMonitor className="size-4 mr-2" />
+						Desktop sessions
+					</ContextMenuItem>
+				) : (
+					<>
+						<ContextMenuItem onSelect={onOpenInFinder}>
+							<LuFolderOpen className="size-4 mr-2" />
+							Open in File Explorer
+						</ContextMenuItem>
+						<ContextMenuItem onSelect={onOpenSettings}>
+							<LuSettings className="size-4 mr-2" />
+							Project Settings
+						</ContextMenuItem>
+					</>
+				)}
 				<ContextMenuItem onSelect={onCreateSection}>
 					<LuFolderPlus className="size-4 mr-2" />
 					New group

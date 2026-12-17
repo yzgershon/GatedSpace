@@ -1,5 +1,6 @@
 import { useWorkspaceClient } from "@superset/workspace-client";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import { acquireDocument, releaseDocument } from "./fileDocumentStore";
 import type { SharedFileDocument } from "./types";
 
@@ -13,13 +14,16 @@ export function useSharedFileDocument({
 	absolutePath,
 }: UseSharedFileDocumentParams): SharedFileDocument {
 	const { trpcClient } = useWorkspaceClient();
+	const { hostReady } = useWorkspace();
 
 	const [state, setState] = useState<{
 		handle: SharedFileDocument;
 		workspaceId: string;
 		absolutePath: string;
 	}>(() => ({
-		handle: acquireDocument(workspaceId, absolutePath, trpcClient),
+		handle: acquireDocument(workspaceId, absolutePath, trpcClient, {
+			deferLoad: !hostReady,
+		}),
 		workspaceId,
 		absolutePath,
 	}));
@@ -42,7 +46,9 @@ export function useSharedFileDocument({
 			state.handle.absolutePath === absolutePath;
 		const handle = handleAlreadyPointsAtNewPath
 			? state.handle
-			: acquireDocument(workspaceId, absolutePath, trpcClient);
+			: acquireDocument(workspaceId, absolutePath, trpcClient, {
+					deferLoad: !hostReady,
+				});
 		setState({ handle, workspaceId, absolutePath });
 	}
 

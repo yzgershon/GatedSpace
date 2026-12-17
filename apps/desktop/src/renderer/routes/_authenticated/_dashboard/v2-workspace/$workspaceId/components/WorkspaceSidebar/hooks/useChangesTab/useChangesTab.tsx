@@ -9,6 +9,7 @@ import { useChangeset } from "renderer/routes/_authenticated/_dashboard/v2-works
 import { useOpenInExternalEditor } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/hooks/useOpenInExternalEditor";
 import { useSidebarDiffRef } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/hooks/useSidebarDiffRef";
 import { useWorkspaceGitStatus } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/providers/WorkspaceGitStatusProvider";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
 import type {
 	ChangesFilter,
@@ -39,6 +40,7 @@ export function useChangesTab({
 	onOpenFile,
 }: UseChangesTabParams): SidebarTabDefinition {
 	const status = useWorkspaceGitStatus();
+	const { hostReady } = useWorkspace();
 	const collections = useCollections();
 	const utils = workspaceTrpc.useUtils();
 	const localState = collections.v2WorkspaceLocalState.get(workspaceId);
@@ -50,7 +52,7 @@ export function useChangesTab({
 
 	const baseBranchQuery = workspaceTrpc.git.getBaseBranch.useQuery(
 		{ workspaceId },
-		{ staleTime: Number.POSITIVE_INFINITY },
+		{ staleTime: Number.POSITIVE_INFINITY, enabled: hostReady },
 	);
 	const baseBranch = baseBranchQuery.data?.baseBranch ?? null;
 
@@ -60,9 +62,10 @@ export function useChangesTab({
 		ref,
 	});
 
-	const workspaceQuery = workspaceTrpc.workspace.get.useQuery({
-		id: workspaceId,
-	});
+	const workspaceQuery = workspaceTrpc.workspace.get.useQuery(
+		{ id: workspaceId },
+		{ enabled: hostReady },
+	);
 	const worktreePath = workspaceQuery.data?.worktreePath;
 	const openInExternalEditor = useOpenInExternalEditor(workspaceId);
 
@@ -112,12 +115,12 @@ export function useChangesTab({
 
 	const commits = workspaceTrpc.git.listCommits.useQuery(
 		{ workspaceId, baseBranch: baseBranch ?? undefined },
-		{ refetchOnWindowFocus: true },
+		{ refetchOnWindowFocus: true, enabled: hostReady },
 	);
 
 	const branches = workspaceTrpc.git.listBranches.useQuery(
 		{ workspaceId },
-		{ refetchInterval: 30_000, refetchOnWindowFocus: true },
+		{ refetchInterval: 30_000, refetchOnWindowFocus: true, enabled: hostReady },
 	);
 
 	const renameBranchMutation = workspaceTrpc.git.renameBranch.useMutation();

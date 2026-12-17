@@ -42,10 +42,11 @@ export function useWorkspaceFileNavigation({
 	recentFiles: RecentFile[];
 	openFilePaths: Set<string>;
 } {
-	const { workspace } = useWorkspace();
-	const workspaceQuery = workspaceTrpc.workspace.get.useQuery({
-		id: workspace.id,
-	});
+	const { workspace, isLocal, hostReady } = useWorkspace();
+	const workspaceQuery = workspaceTrpc.workspace.get.useQuery(
+		{ id: workspace.id },
+		{ enabled: hostReady },
+	);
 	const worktreePath = workspaceQuery.data?.worktreePath ?? "";
 
 	const { recentFiles, recordView } = useRecentlyViewedFiles(workspace.id);
@@ -97,7 +98,8 @@ export function useWorkspaceFileNavigation({
 				? toAbsoluteWorkspacePath(worktreePath, filePath)
 				: filePath;
 			/*
-			 * HTML opens in the browser, not in an editor pane.
+			 * Only local HTML opens in the system browser. A remote path
+			 * could identify a completely different file on this computer.
 			 *
 			 * Everything under `plans/` is a preview built to be LOOKED at, and
 			 * clicking one used to drop you into its source — the one view that is
@@ -108,7 +110,7 @@ export function useWorkspaceFileNavigation({
 			 * Source is still reachable: the file tree's context menu and any
 			 * explicit "open in editor" path are untouched.
 			 */
-			if (/\.html?$/i.test(absoluteFilePath)) {
+			if (isLocal && /\.html?$/i.test(absoluteFilePath)) {
 				void electronTrpcClient.external.openLocalFile
 					.mutate(absoluteFilePath)
 					.catch(() => {
@@ -184,7 +186,7 @@ export function useWorkspaceFileNavigation({
 				},
 			});
 		},
-		[store, worktreePath, recordView, openInToolPanel],
+		[store, worktreePath, recordView, openInToolPanel, isLocal],
 	);
 
 	// User-facing file opens from the workspace sidebar layer the VS-Code-style

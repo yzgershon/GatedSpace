@@ -21,6 +21,7 @@ import {
 	LuFolderOpen,
 	LuFolderPlus,
 	LuGitBranch,
+	LuMonitor,
 	LuPencil,
 	LuTrash2,
 	LuX,
@@ -43,6 +44,8 @@ interface DashboardSidebarWorkspaceContextMenuProps {
 	onCopyPath: () => void;
 	onCopyBranchName: () => void;
 	onRemoveFromSidebar: () => void;
+	renameLabel?: string;
+	onDesktopSession?: () => void;
 	onRename?: () => void;
 	onDelete?: () => void;
 	onToggleUnread: () => void;
@@ -64,6 +67,8 @@ export function DashboardSidebarWorkspaceContextMenu({
 	onCopyPath,
 	onCopyBranchName,
 	onRemoveFromSidebar,
+	renameLabel,
+	onDesktopSession,
 	onRename,
 	onDelete,
 	onToggleUnread,
@@ -98,8 +103,20 @@ export function DashboardSidebarWorkspaceContextMenu({
 				{onRename && (
 					<ContextMenuItem onSelect={onRename}>
 						<LuPencil className="size-4 mr-2" />
-						Rename
+						{renameLabel ?? "Rename"}
 					</ContextMenuItem>
+				)}
+				{onDesktopSession && (
+					<>
+						<ContextMenuItem onSelect={onDesktopSession}>
+							<LuMonitor className="size-4 mr-2" />
+							Desktop sessions
+						</ContextMenuItem>
+						<ContextMenuItem onSelect={onCopyPath}>
+							<LuCopy className="size-4 mr-2" />
+							Copy desktop path
+						</ContextMenuItem>
+					</>
 				)}
 				{isLocalWorkspace && (
 					<>

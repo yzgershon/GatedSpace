@@ -5,6 +5,12 @@ import { PERSONAL_BACKEND } from "../../apps/desktop/vite/personal-backend";
 
 /** One contract for both compiled preflight and the extracted installer. */
 export const REQUIRED_MARKERS: readonly string[] = [
+	"Open Linked computers",
+	"Find a desktop",
+	"Allow pairing",
+	"Keep this desktop awake while plugged in",
+	"EXPORTER-GatedSpace-pair-v1",
+	"computers.vault",
 	"gatedspace:workspace-session:v1:",
 	"session-preview-pill",
 	"Show session activity",

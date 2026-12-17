@@ -4,6 +4,8 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
 import { useRelayUrl } from "renderer/hooks/useRelayUrl";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
+import { useDeviceLinks } from "renderer/lib/linked-devices/store";
+import { directProjectNames } from "renderer/lib/linked-devices/workspaces";
 import { useHostProjects } from "renderer/react-query/projects/useHostProjects";
 import { useDashboardSidebarState } from "renderer/routes/_authenticated/hooks/useDashboardSidebarState";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
@@ -147,10 +149,30 @@ export function useDashboardSidebarData() {
 			})),
 		[collections],
 	);
-	const hostsByMachineId = useMemo(
-		() => new Map(hosts.map((host) => [host.machineId, host])),
-		[hosts],
+	const desktopId = useDeviceLinks((s) => s.desktop?.machineId);
+	const desktopOnline = useDeviceLinks((s) => s.online);
+	const {
+		workspaces: hostWorkspaces,
+		isReady: hostWorkspacesReady,
+		cache,
+	} = useHostWorkspaces();
+	const desktopFolders = useMemo(
+		() =>
+			directProjectNames(
+				hostWorkspaces,
+				hostProjects,
+				desktopId,
+				desktopId ? cache.resolveHostUrl(desktopId) : null,
+			),
+		[cache, desktopId, hostWorkspaces, hostProjects],
 	);
+	const hostsByMachineId = useMemo(() => {
+		const map = new Map(
+			hosts.map((host) => [host.machineId, { isOnline: host.isOnline }]),
+		);
+		if (desktopId) map.set(desktopId, { isOnline: desktopOnline });
+		return map;
+	}, [hosts, desktopId, desktopOnline]);
 
 	const { data: rawSidebarProjects = [], isReady: projectsReady } =
 		useLiveQuery(
@@ -188,6 +210,7 @@ export function useDashboardSidebarData() {
 				...project,
 				name:
 					project.name ??
+					desktopFolders.get(project.id) ??
 					(() => {
 						const local = hostProjects.find((row) => row.id === project.id);
 						return (
@@ -208,7 +231,7 @@ export function useDashboardSidebarData() {
 				githubOwner: project.githubOwner ?? null,
 				githubRepoName: project.githubRepoName ?? null,
 			})),
-		[rawSidebarProjects, hostProjects],
+		[rawSidebarProjects, hostProjects, desktopFolders],
 	);
 
 	const { data: sidebarSections = [] } = useLiveQuery(
@@ -228,8 +251,6 @@ export function useDashboardSidebarData() {
 		[collections],
 	);
 
-	const { workspaces: hostWorkspaces, isReady: hostWorkspacesReady } =
-		useHostWorkspaces();
 	const hostWorkspacesById = useMemo(
 		() => new Map(hostWorkspaces.map((workspace) => [workspace.id, workspace])),
 		[hostWorkspaces],
@@ -263,6 +284,7 @@ export function useDashboardSidebarData() {
 						id: workspace.id,
 						projectId: localState.projectId,
 						hostId: workspace.hostId,
+						linkedComputer: workspace.linkedComputer,
 						type: workspace.type,
 						name: workspace.name,
 						branch: workspace.branch,

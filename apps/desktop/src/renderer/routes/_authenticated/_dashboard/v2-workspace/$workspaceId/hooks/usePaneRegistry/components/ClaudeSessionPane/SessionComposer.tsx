@@ -36,6 +36,7 @@ import type { UserImagePayload } from "shared/claude-session/events";
 import { claudeModelChoices } from "shared/claude-session/models";
 import type { SessionStatus } from "shared/claude-session/timeline";
 import { IMAGE_LIMIT_MESSAGE, MAX_CHAT_IMAGES } from "shared/image-attachments";
+import { linkedPane } from "shared/linked-devices";
 import type { SessionChangeSummary } from "shared/session-changes";
 import { prepareImage } from "./composer-images";
 import { SlashPalette } from "./SlashPalette";
@@ -235,8 +236,7 @@ export function SessionComposer({
 	attachedImages.current = images;
 	const isRunning = status === "streaming";
 
-	// Images are sent as image blocks. Other local files are referenced by path
-	// and read by the native agent with its existing tools and permissions.
+	// A linked agent cannot resolve a laptop path.
 	const attachFiles = async (files: File[]) => {
 		if (!files.length) return;
 		pendingAttachments.current++;
@@ -245,7 +245,10 @@ export function SessionComposer({
 		try {
 			for (const file of files) {
 				try {
-					const result = await resolveChatFile(file);
+					const result = await resolveChatFile(
+						file,
+						linkedPane(draftKey) ? "linked" : undefined,
+					);
 					if (result.kind === "image") {
 						if (attachedImages.current.length >= MAX_CHAT_IMAGES) {
 							setImageError(IMAGE_LIMIT_MESSAGE);
@@ -412,6 +415,12 @@ export function SessionComposer({
 		 * clicking. Guessing between two accounts would be worse than asking.
 		 */
 		const swap = parseSwapCommand(value);
+		if (swap && linkedPane(draftKey)) {
+			queue.setError(
+				"Switch accounts on the desktop running this conversation.",
+			);
+			return;
+		}
 		if (swap && onSwapAccount) {
 			const picked = matchSwapCandidate(accounts.accounts, swap.query);
 			if (picked) {
@@ -634,7 +643,9 @@ export function SessionComposer({
 					>
 						<Plus size={23} />
 					</button>
-					{draftKey && <ComputerControl paneId={draftKey} provider="claude" />}
+					{draftKey && !linkedPane(draftKey) && (
+						<ComputerControl paneId={draftKey} provider="claude" />
+					)}
 					<SessionComposerSettings
 						provider="Claude"
 						model={model}
@@ -675,7 +686,11 @@ export function SessionComposer({
 								description: "Approve each edit and command",
 							},
 						]}
-						onModeChange={(value) => onModeChange(value as SessionMode)}
+						onModeChange={
+							linkedPane(draftKey)
+								? undefined
+								: (value) => onModeChange(value as SessionMode)
+						}
 						effort={effort}
 						efforts={EFFORT_LEVELS}
 						onEffortChange={(value) => onEffortChange(value as EffortLevel)}

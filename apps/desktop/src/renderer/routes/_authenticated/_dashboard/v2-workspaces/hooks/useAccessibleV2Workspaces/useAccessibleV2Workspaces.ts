@@ -4,6 +4,14 @@ import { useLiveQuery } from "@tanstack/react-db";
 import { useMemo } from "react";
 import { env } from "renderer/env.renderer";
 import { authClient } from "renderer/lib/auth-client";
+import { useDeviceLinks } from "renderer/lib/linked-devices/store";
+import {
+	directProjectNames,
+	directWorkspaceHost,
+	distinguishLinkedProjects,
+} from "renderer/lib/linked-devices/workspaces";
+import { isLocalMode } from "renderer/lib/local-mode";
+import { useHostProjects } from "renderer/react-query/projects/useHostProjects";
 import {
 	DEVICE_FILTER_ALL,
 	DEVICE_FILTER_THIS_DEVICE,
@@ -63,6 +71,7 @@ export interface AccessibleV2Workspace {
 	hostName: string;
 	hostIsOnline: boolean;
 	hostType: V2WorkspaceHostType;
+	isLinkedDesktop?: boolean;
 	isInSidebar: boolean;
 	pr: V2WorkspacePrSummary | null;
 }
@@ -227,7 +236,10 @@ export function useAccessibleV2Workspaces(
 		: (session?.session?.activeOrganizationId ?? null);
 	const currentUserId = session?.user?.id ?? null;
 
-	const { workspaces: hostWorkspaces } = useHostWorkspaces();
+	const { workspaces: hostWorkspaces, cache } = useHostWorkspaces();
+	const hostProjects = useHostProjects();
+	const desktopId = useDeviceLinks((s) => s.desktop?.machineId);
+	const desktopName = useDeviceLinks((s) => s.desktop?.name);
 
 	const { data: hostRows = [] } = useLiveQuery(
 		(q) =>
@@ -302,7 +314,21 @@ export function useAccessibleV2Workspaces(
 	// inner-joined to hosts the current user can access (v2UsersHosts), their
 	// project, and left-joined sidebar/repo/creator metadata.
 	const rows = useMemo(() => {
-		if (activeOrganizationId == null || currentUserId == null) return [];
+		const localOnly = isLocalMode();
+		const desktopProjects = directProjectNames(
+			hostWorkspaces,
+			hostProjects,
+			desktopId,
+			desktopId ? cache.resolveHostUrl(desktopId) : null,
+		);
+		const localProjects = localOnly
+			? directProjectNames(
+					hostWorkspaces,
+					hostProjects,
+					machineId,
+					cache.resolveHostUrl(machineId),
+				)
+			: null;
 		const hostsById = new Map(hostRows.map((host) => [host.machineId, host]));
 		const accessibleHostIds = new Set(userHostRows.map((row) => row.hostId));
 		const projectsById = new Map(
@@ -320,18 +346,48 @@ export function useAccessibleV2Workspaces(
 		);
 
 		return hostWorkspaces.flatMap((workspace) => {
-			if (workspace.organizationId !== activeOrganizationId) return [];
-			const host = hostsById.get(workspace.hostId);
-			if (!host || !accessibleHostIds.has(workspace.hostId)) return [];
-			const project = projectsById.get(workspace.projectId);
+			const direct = directWorkspaceHost(
+				workspace,
+				machineId,
+				localOnly,
+				desktopId,
+				desktopName,
+			);
+			if (
+				!direct &&
+				(workspace.hostId === desktopId ||
+					activeOrganizationId == null ||
+					currentUserId == null ||
+					workspace.organizationId !== activeOrganizationId ||
+					!accessibleHostIds.has(workspace.hostId))
+			)
+				return [];
+			const host = direct ?? hostsById.get(workspace.hostId);
+			if (!host) return [];
+			const knownProject = direct?.linked
+				? undefined
+				: projectsById.get(workspace.projectId);
+			const project =
+				knownProject ??
+				(direct
+					? {
+							id: workspace.projectId,
+							name:
+								(direct.linked ? desktopProjects : localProjects)?.get(
+									workspace.projectId,
+								) ?? "Workspace",
+							githubRepositoryId: null,
+						}
+					: undefined);
 			if (!project) return [];
 			const sidebarState = sidebarStateByWorkspaceId.get(workspace.id);
 			const repo = project.githubRepositoryId
 				? reposById.get(project.githubRepositoryId)
 				: undefined;
-			const creator = workspace.createdByUserId
-				? creatorsById.get(workspace.createdByUserId)
-				: undefined;
+			const creator =
+				!direct?.linked && workspace.createdByUserId
+					? creatorsById.get(workspace.createdByUserId)
+					: undefined;
 			return [
 				{
 					id: workspace.id,
@@ -339,7 +395,7 @@ export function useAccessibleV2Workspaces(
 					branch: workspace.branch,
 					type: workspace.type,
 					createdAt: workspace.createdAt,
-					createdByUserId: workspace.createdByUserId,
+					createdByUserId: direct?.linked ? null : workspace.createdByUserId,
 					createdByName: creator?.name ?? null,
 					createdByImage: creator?.image ?? null,
 					projectId: project.id,
@@ -349,6 +405,7 @@ export function useAccessibleV2Workspaces(
 					hostId: workspace.hostId,
 					hostName: host.name,
 					hostIsOnline: host.isOnline,
+					isLinkedDesktop: !!direct?.linked,
 					sidebarProjectId: sidebarProjectIds.has(project.id)
 						? project.id
 						: null,
@@ -360,6 +417,11 @@ export function useAccessibleV2Workspaces(
 	}, [
 		activeOrganizationId,
 		currentUserId,
+		cache,
+		desktopId,
+		desktopName,
+		hostProjects,
+		machineId,
 		hostWorkspaces,
 		hostRows,
 		userHostRows,
@@ -470,12 +532,13 @@ export function useAccessibleV2Workspaces(
 				hostId: row.hostId,
 				hostName: row.hostName,
 				hostIsOnline: row.hostIsOnline,
+				isLinkedDesktop: row.isLinkedDesktop,
 				hostType,
 				isInSidebar,
 				pr,
 			});
 		}
-		return Array.from(deduped.values()).sort(
+		return distinguishLinkedProjects(Array.from(deduped.values())).sort(
 			(a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
 		);
 	}, [rows, machineId, currentUserId, prsByRepoBranch]);

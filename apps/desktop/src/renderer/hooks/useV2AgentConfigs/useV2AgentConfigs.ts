@@ -1,6 +1,7 @@
 import type { HostAgentConfig } from "@superset/host-service/settings";
 import { useQuery } from "@tanstack/react-query";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
+import { usePendingDesktopUrl } from "renderer/lib/linked-devices/store";
 
 export const V2_AGENT_CONFIGS_QUERY_KEY = ["host-agent-configs"] as const;
 
@@ -13,9 +14,10 @@ export const V2_AGENT_CONFIGS_QUERY_KEY = ["host-agent-configs"] as const;
  * navigation instead of every consumer refetching on mount.
  */
 export function useV2AgentConfigs(hostUrl: string | null) {
+	const pendingDesktop = usePendingDesktopUrl();
 	return useQuery({
 		queryKey: [...V2_AGENT_CONFIGS_QUERY_KEY, hostUrl] as const,
-		enabled: !!hostUrl,
+		enabled: !!hostUrl && hostUrl !== pendingDesktop,
 		queryFn: () => {
 			if (!hostUrl) return [] as HostAgentConfig[];
 			return getHostServiceClientByUrl(

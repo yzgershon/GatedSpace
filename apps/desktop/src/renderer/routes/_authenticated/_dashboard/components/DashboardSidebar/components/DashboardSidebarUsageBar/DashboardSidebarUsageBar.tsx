@@ -7,11 +7,13 @@ import {
 	subscribeCodexSession,
 } from "renderer/lib/codex-session/store";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useDeviceLinks } from "renderer/lib/linked-devices/store";
 import {
 	getSessionSnapshot,
 	subscribeSession,
 } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/hooks/usePaneRegistry/components/ClaudeSessionPane/sessionStore";
 import { useFocusedSession } from "renderer/stores/focused-session";
+import { linkedPane } from "shared/linked-devices";
 import { claudeSidebarWindow } from "shared/usage-window";
 
 /** How many cells the readout is divided into. */
@@ -66,6 +68,13 @@ export function DashboardSidebarUsageBar() {
 	const focused = useFocusedSession((state) => state.session);
 	const provider = focused?.provider ?? "claude";
 	const paneId = focused?.paneId ?? "";
+	const linked = linkedPane(paneId);
+	const desktop = useDeviceLinks((s) =>
+		linked && s.desktop?.machineId === linked.machineId ? s.desktop.name : null,
+	);
+	const connected = useDeviceLinks((s) =>
+		Boolean(linked && desktop && s.online),
+	);
 	const configDir = useSyncExternalStore(
 		(listener) =>
 			provider === "claude" && paneId
@@ -99,40 +108,73 @@ export function DashboardSidebarUsageBar() {
 	};
 	const active = electronTrpc.usage.activeLimits.useQuery(undefined, {
 		...queryOptions,
-		enabled: provider === "claude" && !configDir,
+		enabled: !linked && provider === "claude" && !configDir,
 	});
 	const claude = electronTrpc.usage.limitsFor.useQuery(
 		{ configDir: configDir ?? "" },
-		{ ...queryOptions, enabled: provider === "claude" && Boolean(configDir) },
+		{
+			...queryOptions,
+			enabled: !linked && provider === "claude" && Boolean(configDir),
+		},
 	);
 	const codex = useCodexAccountUsage(
-		provider === "codex" ? accountId : undefined,
+		!linked && provider === "codex" ? accountId : undefined,
 		model,
 	);
-	const limits =
-		provider === "codex"
-			? codex.data?.limits
-			: configDir
-				? claude.data
-				: active.data;
-	const accountLabel = provider === "codex" ? codex.data?.label : limits?.label;
+	// Account IDs are local to a single computer. A linked pane must use the
+	// session key, even when both machines have a profile called "default".
+	const remoteCodex = electronTrpc.codexSession.limits.useQuery(
+		{ key: paneId, model },
+		{
+			...queryOptions,
+			enabled: connected && provider === "codex",
+			refetchInterval: 60_000,
+			retry: false,
+		},
+	);
+	const remoteClaude = electronTrpc.claudeSession.limits.useQuery(
+		{ key: paneId },
+		{
+			...queryOptions,
+			enabled: connected && provider === "claude",
+			refetchInterval: 30_000,
+			retry: false,
+		},
+	);
+	const codexLimits = linked ? remoteCodex.data : codex.data?.limits;
+	const claudeLimits = linked
+		? remoteClaude.data
+		: configDir
+			? claude.data
+			: active.data;
+	const limits = provider === "codex" ? codexLimits : claudeLimits;
+	const accountLabel = linked
+		? desktop
+		: provider === "codex"
+			? codex.data?.label
+			: (configDir ? claude.data : active.data)?.label;
 	const providerName = provider === "codex" ? "Codex" : "Claude";
 	const usageLabel = `${providerName}${accountLabel ? ` - ${accountLabel}` : ""}`;
 
+	const remote = provider === "codex" ? remoteCodex : remoteClaude;
 	const usageWindow =
-		provider === "codex"
-			? codex.data?.limits?.window
-			: claudeSidebarWindow(limits);
+		linked && (!connected || remote.isError)
+			? null
+			: provider === "codex"
+				? codexLimits?.window
+				: claudeSidebarWindow(claudeLimits);
 	if (!usageWindow)
 		return (
 			<output className="block px-2 py-2 text-xs text-muted-foreground">
 				{usageLabel} usage{" "}
 				{(
-					provider === "codex"
-						? codex.isPending
-						: configDir
-							? claude.isPending
-							: active.isPending
+					linked
+						? connected && remote.isPending
+						: provider === "codex"
+							? codex.isPending
+							: configDir
+								? claude.isPending
+								: active.isPending
 				)
 					? "loading…"
 					: "unavailable"}
@@ -222,7 +264,7 @@ export function DashboardSidebarUsageBar() {
 				</div>
 			</TooltipTrigger>
 			<TooltipContent side="top">
-				{usageLabel} · {codex.data?.error ? "Last reported · " : ""}
+				{usageLabel} · {!linked && codex.data?.error ? "Last reported · " : ""}
 				{displayPercent}% of the {windowDescription} used
 				{windowLabel === "week" ||
 				limits?.weeklyPercent === null ||

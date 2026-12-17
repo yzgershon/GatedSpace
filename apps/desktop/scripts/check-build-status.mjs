@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { build } from "vite";
+import { checkLinkedHeader } from "./build-status/check-linked-header.mjs";
 import { checkUpdateButton } from "./build-status/check-update-button.mjs";
 import { topBarPreviewMocks } from "./build-status/topbar-mocks.mjs";
 
@@ -99,6 +100,25 @@ if (!process.argv.includes("--serve")) {
 		console.error(error.message);
 	});
 	try {
+		await page.goto(`${url}/?linked-computers`);
+		const shortcut = page.getByRole("button", {
+			name: "Open Linked computers",
+		});
+		await shortcut.waitFor();
+		await page.screenshot({ path: resolve(output, "linked-computers.png") });
+		await shortcut.click();
+		await page.getByRole("dialog").waitFor({ state: "hidden" });
+		assert.equal(new URL(page.url()).pathname, "/settings/account");
+		assert.equal(
+			await page.locator("main").getAttribute("data-settings-query"),
+			"",
+		);
+		assert.equal(
+			await page.evaluate(() =>
+				localStorage.getItem("gatedspace:whats-new:seen-version"),
+			),
+			"1.18.80",
+		);
 		await page.goto(url);
 		await page.locator(".build-status-chip").waitFor();
 		const updateChecks = await checkUpdateButton(page, output);
@@ -435,9 +455,11 @@ if (!process.argv.includes("--serve")) {
 			.focus();
 		await page.keyboard.press("Enter");
 		await page.locator(".build-status-popover").waitFor();
+		const linkedHeader = await checkLinkedHeader(page, url, output);
 		assert.deepEqual(errors, []);
 		const result = {
 			ok: true,
+			linkedHeader,
 			packaged: !!process.env.BUILD_STATUS_PACKAGED,
 			layoutChecks,
 			verticalChecks,
@@ -445,6 +467,7 @@ if (!process.argv.includes("--serve")) {
 				...updateChecks,
 				"header lower edges remain visible and hit-testable above positioned panes and high-z overlays",
 				"vertical center, unchanged heights and pane clearance at three zoom levels and two shell insets",
+				"Linked computers shortcut clears search, opens Account and marks the release seen",
 				"real TopBar rail centering and non-overlap at seven widths",
 				"ten-tab rail and fifteen-character active labels",
 				"stable hover reveals names below rail without moving any tab targets",

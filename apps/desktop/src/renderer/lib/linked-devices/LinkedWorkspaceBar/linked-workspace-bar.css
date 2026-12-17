@@ -1,0 +1,35 @@
+/* Respond to the space left by the actual tabs, including during renames. */
+.linked-sessions-icon {
+	display: none;
+}
+@container linked-wing (width < 218px) {
+	.linked-host:has(.linked-host-retry) .linked-host-state,
+	.linked-host-retry span {
+		display: none;
+	}
+}
+@container linked-wing (width < 148px) {
+	.linked-host-state,
+	.linked-sessions span {
+		display: none;
+	}
+	.linked-sessions-icon {
+		display: block;
+	}
+}
+@container linked-wing (width < 104px) {
+	.linked-host:has(.linked-host-retry) .linked-host-name {
+		display: none;
+	}
+}
+@container linked-wing (width < 62px) {
+	.linked-host-name,
+	.linked-host:has(.linked-host-retry) output,
+	.linked-sessions-chevron {
+		display: none;
+	}
+	.linked-host {
+		justify-content: center;
+		width: 32px;
+	}
+}

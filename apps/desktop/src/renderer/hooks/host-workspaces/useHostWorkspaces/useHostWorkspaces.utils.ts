@@ -14,6 +14,8 @@ export interface HostWorkspaceRow extends SelectV2Workspace {
 
 /** Merged item returned by useHostWorkspaces. */
 export interface HostWorkspaceItem extends SelectV2Workspace {
+	/** Display name from the current pairing, also available on cached rows. */
+	linkedComputer?: string;
 	worktreePath?: string;
 	worktreeExists?: boolean;
 	/** False when the row came from a snapshot/cloud and the host didn't answer. */
@@ -25,6 +27,10 @@ export interface HostWorkspaceItem extends SelectV2Workspace {
 export interface HostWorkspacesQueryTarget {
 	machineId: string;
 	organizationId: string;
+	/** Only for a directly paired computer. Its rows use the local org ID,
+	 * while last-seen names and paths belong to this pairing alone. */
+	linkCacheId?: string;
+	linkedComputer?: string;
 	/** Null when the host is known but unreachable (offline remote). */
 	hostUrl: string | null;
 	isLocal: boolean;
@@ -37,7 +43,10 @@ export interface HostRowForTargets {
 }
 
 export function getHostWorkspacesQueryKey(
-	target: Pick<HostWorkspacesQueryTarget, "machineId" | "hostUrl">,
+	target: Pick<
+		HostWorkspacesQueryTarget,
+		"machineId" | "hostUrl" | "linkCacheId"
+	>,
 ) {
 	return [
 		"host-service",
@@ -45,6 +54,7 @@ export function getHostWorkspacesQueryKey(
 		"list",
 		target.machineId,
 		target.hostUrl,
+		...(target.linkCacheId ? [target.linkCacheId] : []),
 	] as const;
 }
 
@@ -143,8 +153,16 @@ export function isHostWorkspacesReady({
 
 const SNAPSHOT_KEY_PREFIX = "host-workspaces:v1";
 
-function snapshotKey(organizationId: string, machineId: string): string {
-	return `${SNAPSHOT_KEY_PREFIX}:${organizationId}:${machineId}`;
+type SnapshotTarget = Pick<
+	HostWorkspacesQueryTarget,
+	"machineId" | "organizationId" | "linkCacheId"
+>;
+
+export function hostSnapshotKey(target: SnapshotTarget) {
+	const scope = target.linkCacheId
+		? `pair:${target.linkCacheId}`
+		: target.organizationId;
+	return `${SNAPSHOT_KEY_PREFIX}:${scope}:${target.machineId}`;
 }
 
 /**
@@ -155,34 +173,34 @@ function snapshotKey(organizationId: string, machineId: string): string {
  * and every failure mode degrades to "fetch live next time".
  */
 export async function loadHostWorkspacesSnapshot(
-	organizationId: string,
-	machineId: string,
+	target: SnapshotTarget,
 ): Promise<HostWorkspaceRow[] | undefined> {
-	if (!organizationId) return undefined;
+	if (!target.organizationId) return undefined;
 	try {
-		return await idbGet<HostWorkspaceRow[]>(
-			snapshotKey(organizationId, machineId),
-		);
+		return await idbGet<HostWorkspaceRow[]>(hostSnapshotKey(target));
 	} catch {
 		return undefined;
 	}
 }
 
 export function saveHostWorkspacesSnapshot(
-	organizationId: string,
-	machineId: string,
+	target: SnapshotTarget,
 	rows: HostWorkspaceRow[],
 ): void {
-	if (!organizationId) return;
-	void idbSet(snapshotKey(organizationId, machineId), rows).catch(() => {});
+	if (!target.organizationId) return;
+	void idbSet(hostSnapshotKey(target), rows).catch(() => {});
 }
 
-export function clearHostWorkspacesSnapshot(
-	organizationId: string,
-	machineId: string,
-): void {
-	if (!organizationId) return;
-	void idbDel(snapshotKey(organizationId, machineId)).catch(() => {});
+export function clearLinkedWorkspacesSnapshot(desktop: {
+	machineId: string;
+	cacheId: string;
+}) {
+	const key = hostSnapshotKey({
+		organizationId: "",
+		machineId: desktop.machineId,
+		linkCacheId: desktop.cacheId,
+	});
+	void idbDel(key).catch(() => {});
 }
 
 /**
@@ -252,6 +270,9 @@ export function mergeHostWorkspaces({
 	const seenIds = new Set<string>();
 
 	for (const result of hostResults) {
+		// While the first direct list is loading, an old relay row for this
+		// machine must not be mistaken for a workspace on the paired desktop.
+		if (result.target.linkCacheId) hostsWithData.add(result.target.machineId);
 		if (!result.rows) continue;
 		hostsWithData.add(result.target.machineId);
 		for (const row of result.rows) {
@@ -259,6 +280,12 @@ export function mergeHostWorkspaces({
 			seenIds.add(row.id);
 			items.push({
 				...row,
+				linkedComputer:
+					result.target.linkCacheId &&
+					row.hostId === result.target.machineId &&
+					row.organizationId === result.target.organizationId
+						? result.target.linkedComputer
+						: undefined,
 				hostReachable: result.reachable,
 				source: "host",
 			});
@@ -270,6 +297,7 @@ export function mergeHostWorkspaces({
 		seenIds.add(row.id);
 		items.push({
 			...row,
+			linkedComputer: undefined,
 			hostReachable: false,
 			source: "cloud",
 		});

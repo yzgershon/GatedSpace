@@ -7,6 +7,8 @@ import {
 	getCodexSession,
 	subscribeCodexSession,
 } from "renderer/lib/codex-session/store";
+import { LinkedSessionMenu } from "renderer/lib/linked-devices/LinkedSessionMenu";
+import { useDeviceLinks } from "renderer/lib/linked-devices/store";
 import {
 	getSessionTitle,
 	isSessionRateLimited,
@@ -19,6 +21,7 @@ import {
 	subscribeWorkspaceGroups,
 	type WorkspaceSession,
 } from "renderer/stores/workspace-groups";
+import { linkedPane } from "shared/linked-devices";
 import type { PaneStatus } from "shared/tabs-types";
 
 const STATUS_LABELS: Record<PaneStatus, string> = {
@@ -39,6 +42,14 @@ function SessionRow({
 	position: number;
 }) {
 	const { paneId, provider, title: savedTitle } = session;
+	const link = linkedPane(paneId);
+	const offline = useDeviceLinks(
+		(s) =>
+			!!link &&
+			(!s.online ||
+				!s.catalog?.workspaceReady ||
+				s.desktop?.machineId !== link.machineId),
+	);
 	const icon = usePresetIcon(provider);
 	const requestFocus = useFocusPaneIntent((state) => state.request);
 	const title = useSyncExternalStore(
@@ -69,50 +80,56 @@ function SessionRow({
 				: provider === "ollama"
 					? "Ollama"
 					: "Claude Code";
-	const statusLabel = rateLimited
-		? "Usage limit reached"
-		: STATUS_LABELS[status];
+	const statusLabel = offline
+		? "Waiting for desktop"
+		: rateLimited
+			? "Usage limit reached"
+			: STATUS_LABELS[status];
 	const description = [
 		providerName,
 		title || `Session ${position}`,
 		statusLabel,
 	].join(" · ");
 	return (
-		<button
-			type="button"
-			onClick={() => requestFocus(paneId)}
-			aria-label={description}
-			title={description}
-			className={cn(
-				"flex h-7 min-w-0 items-center gap-2 rounded-md px-2 text-[12.5px] text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring motion-reduce:transition-none",
-				title ? "w-full" : "shrink-0",
-			)}
-		>
-			{provider === "ollama" ? (
-				<SiOllama className="size-4 shrink-0" />
-			) : (
-				<img
-					src={icon}
-					alt=""
-					className="size-4 shrink-0 object-contain"
-					draggable={false}
-				/>
-			)}
-			{title && (
-				<span className="min-w-0 flex-1 truncate text-left">{title}</span>
-			)}
-			<span
-				aria-hidden="true"
+		<LinkedSessionMenu paneId={paneId} title={title || providerName}>
+			<button
+				type="button"
+				onClick={() => requestFocus(paneId)}
+				aria-label={description}
+				title={description}
 				className={cn(
-					"size-1.5 shrink-0 rounded-full",
-					rateLimited || status === "error" || status === "permission"
-						? "bg-destructive"
-						: status === "working"
-							? "animate-pulse bg-warning motion-reduce:animate-none"
-							: "bg-success",
+					"flex h-7 min-w-0 items-center gap-2 rounded-md px-2 text-[12.5px] text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring motion-reduce:transition-none",
+					title ? "w-full" : "shrink-0",
 				)}
-			/>
-		</button>
+			>
+				{provider === "ollama" ? (
+					<SiOllama className="size-4 shrink-0" />
+				) : (
+					<img
+						src={icon}
+						alt=""
+						className="size-4 shrink-0 object-contain"
+						draggable={false}
+					/>
+				)}
+				{title && (
+					<span className="min-w-0 flex-1 truncate text-left">{title}</span>
+				)}
+				<span
+					aria-hidden="true"
+					className={cn(
+						"size-1.5 shrink-0 rounded-full",
+						offline
+							? "bg-muted-foreground/50"
+							: rateLimited || status === "error" || status === "permission"
+								? "bg-destructive"
+								: status === "working"
+									? "animate-pulse bg-warning motion-reduce:animate-none"
+									: "bg-success",
+					)}
+				/>
+			</button>
+		</LinkedSessionMenu>
 	);
 }
 

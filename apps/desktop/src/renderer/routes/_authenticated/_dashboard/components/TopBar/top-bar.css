@@ -36,8 +36,30 @@
 }
 .topbar-tabs {
 	display: flex;
+	align-items: center;
 	justify-content: center;
+	gap: 12px;
 	min-width: 0;
+}
+.topbar-linked-slot:empty {
+	display: none;
+}
+/* The app can zoom this column independently of the sidebar. Measure the
+   available space here instead of relying on the window's viewport width. */
+.workspace-topbar-layer:has(.topbar-linked-slot:not(:empty)) {
+	container: linked-topbar / inline-size;
+}
+.topbar-tabs:has(.topbar-linked-slot:not(:empty)) {
+	container: linked-tabs / inline-size;
+}
+/* Reserve exactly the same space on each side of the rail. Host names and
+   session counts can change without shifting the tabs or the pane below. */
+.topbar-linked-slot {
+	display: flex;
+	align-items: center;
+	container: linked-wing / inline-size;
+	min-width: 0;
+	flex: 1 0 clamp(32px, (100% - 540px) / 2, 158px);
 }
 #workspace-topbar-tabs-slot {
 	min-width: 0;
@@ -46,5 +68,69 @@
 @media (max-width: 1000px) {
 	.workspace-topbar {
 		column-gap: 8px;
+	}
+}
+.workspace-topbar:has(.topbar-linked-slot:not(:empty)) .topbar-left {
+	/* Leave room for the rail even with long workspace breadcrumbs. */
+	max-width: 36cqi;
+}
+@container linked-topbar (width <= 900px) {
+	.topbar-wordmark > button {
+		display: none;
+	}
+	.topbar-tabs {
+		gap: 6px;
+	}
+	.topbar-actions {
+		gap: 4px;
+		padding-right: 4px;
+	}
+	.topbar-offline span {
+		position: absolute;
+		clip-path: inset(50%);
+	}
+}
+@container linked-topbar (width <= 720px) {
+	.workspace-topbar {
+		column-gap: 4px;
+	}
+	.topbar-wordmark {
+		display: none;
+	}
+	.topbar-tabs {
+		gap: 4px;
+	}
+	.topbar-offline {
+		padding-inline: 0;
+		background: transparent;
+	}
+	.topbar-actions,
+	.topbar-brand > div {
+		gap: 0;
+	}
+	.topbar-actions {
+		padding-right: 0;
+	}
+	.topbar-brand > div > button,
+	.topbar-actions button {
+		width: 28px;
+	}
+}
+@container linked-topbar (width <= 580px) {
+	.workspace-topbar {
+		/* At the window minimum, use the space between the controls. */
+		grid-template-columns: max-content minmax(0, 1fr) max-content;
+	}
+}
+@container linked-tabs (width < 222px) {
+	/* Keep the scrolling tabs and the launcher usable even while offline,
+	   with both the update and build status buttons present. */
+	.gs-tabrail .gs-tabrail-arrows,
+	.gs-tabrail .gs-tabrail-tab[data-expanded="true"] .gs-tabrail-label,
+	.gs-tabrail-fixed > span {
+		display: none;
+	}
+	.gs-tabrail-fixed > button {
+		width: 28px;
 	}
 }

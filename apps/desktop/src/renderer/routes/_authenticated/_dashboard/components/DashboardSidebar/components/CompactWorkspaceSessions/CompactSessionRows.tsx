@@ -1,11 +1,14 @@
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
+import { SiGooglegemini, SiOllama } from "react-icons/si";
+import { LinkedSessionMenu } from "renderer/lib/linked-devices/LinkedSessionMenu";
 import "./compact-workspace.css";
 
 export interface CompactSession {
 	id: string;
 	title: string;
 	icon: string | undefined;
+	provider?: "claude" | "codex" | "gemini" | "ollama";
 	status: string;
 	statusLabel: string;
 }
@@ -14,6 +17,19 @@ export interface CompactSessionGroup {
 	title: string;
 	isActive: boolean;
 	sessions: CompactSession[];
+}
+
+function SessionIcon({ session }: { session: CompactSession }) {
+	if (session.provider === "ollama")
+		return <SiOllama className="size-4 shrink-0" aria-label="Ollama" />;
+	if (session.provider === "gemini")
+		return (
+			<SiGooglegemini
+				className="size-4 shrink-0 text-blue-400"
+				aria-label="Gemini"
+			/>
+		);
+	return <img src={session.icon} alt="" draggable={false} />;
 }
 
 export function CompactSessionRows({
@@ -57,51 +73,61 @@ export function CompactSessionRows({
 							) : (
 								<span className="compact-session-indent" />
 							)}
-							<button
-								type="button"
-								className="compact-session-open"
-								onClick={() => onSelect(first.id)}
-								title={group.title}
-								aria-label={`Open ${group.title}${multiple ? `, ${group.sessions.length} sessions` : `, ${first.statusLabel}`}`}
+							<LinkedSessionMenu
+								paneId={multiple ? undefined : first.id}
+								title={group.title || first.title}
 							>
-								<img src={first.icon} alt="" draggable={false} />
-								<span className="compact-session-title">
-									{group.title || first.title}
-								</span>
-								{multiple ? (
-									<span className="compact-session-count">
-										{group.sessions.length}
+								<button
+									type="button"
+									className="compact-session-open"
+									onClick={() => onSelect(first.id)}
+									title={group.title}
+									aria-label={`Open ${group.title}${multiple ? `, ${group.sessions.length} sessions` : `, ${first.statusLabel}`}`}
+								>
+									<SessionIcon session={first} />
+									<span className="compact-session-title">
+										{group.title || first.title}
 									</span>
-								) : (
-									<span
-										className="compact-session-status"
-										data-status={first.status}
-										aria-hidden="true"
-									/>
-								)}
-							</button>
+									{multiple ? (
+										<span className="compact-session-count">
+											{group.sessions.length}
+										</span>
+									) : (
+										<span
+											className="compact-session-status"
+											data-status={first.status}
+											aria-hidden="true"
+										/>
+									)}
+								</button>
+							</LinkedSessionMenu>
 						</div>
 						{multiple && expanded && (
 							<div className="compact-session-children">
 								{group.sessions.map((session) => (
-									<button
+									<LinkedSessionMenu
 										key={session.id}
-										type="button"
-										className="compact-session-open"
-										onClick={() => onSelect(session.id)}
-										title={`${session.title} · ${session.statusLabel}`}
-										aria-label={`Open ${session.title}, ${session.statusLabel}`}
+										paneId={session.id}
+										title={session.title}
 									>
-										<img src={session.icon} alt="" draggable={false} />
-										<span className="compact-session-title">
-											{session.title}
-										</span>
-										<span
-											className="compact-session-status"
-											data-status={session.status}
-											aria-hidden="true"
-										/>
-									</button>
+										<button
+											type="button"
+											className="compact-session-open"
+											onClick={() => onSelect(session.id)}
+											title={`${session.title} · ${session.statusLabel}`}
+											aria-label={`Open ${session.title}, ${session.statusLabel}`}
+										>
+											<SessionIcon session={session} />
+											<span className="compact-session-title">
+												{session.title}
+											</span>
+											<span
+												className="compact-session-status"
+												data-status={session.status}
+												aria-hidden="true"
+											/>
+										</button>
+									</LinkedSessionMenu>
 								))}
 							</div>
 						)}

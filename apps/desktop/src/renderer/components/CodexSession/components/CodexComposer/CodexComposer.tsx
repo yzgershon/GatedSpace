@@ -41,6 +41,7 @@ import {
 	isCodexUserQuestion,
 } from "shared/codex-session/types";
 import { IMAGE_LIMIT_MESSAGE, MAX_CHAT_IMAGES } from "shared/image-attachments";
+import { linkedPane } from "shared/linked-devices";
 import { ComputerControl } from "../ComputerControl/ComputerControl";
 import { CODEX_COMMANDS, parseCodexCommand } from "./commands";
 
@@ -91,7 +92,10 @@ export function CodexComposer({
 			{ effort: value },
 			{ transient: Boolean(editor.id) },
 		);
-	const permission = saved.permission ?? defaultCodexPermission();
+	const linked = linkedPane(paneId);
+	const permission = linked
+		? (state?.permission ?? "default")
+		: (saved.permission ?? defaultCodexPermission());
 	const setPermission = (value: CodexPermission) =>
 		updateCodexDraft(paneId, { permission: value });
 	const plan = saved.plan ?? false;
@@ -111,9 +115,12 @@ export function CodexComposer({
 	const [menuIndex, setMenuIndex] = useState(0);
 	const [menuDismissed, setMenuDismissed] = useState(false);
 	const skillQuery = useQuery({
-		queryKey: ["native-codex-skills", state?.cwd],
+		queryKey: ["native-codex-skills", linked?.machineId, state?.cwd],
 		queryFn: () =>
-			electronTrpcClient.codexSession.skills.query({ cwd: state?.cwd ?? "" }),
+			electronTrpcClient.codexSession.skills.query({
+				key: paneId,
+				cwd: state?.cwd ?? "",
+			}),
 		enabled: Boolean(state?.cwd),
 		staleTime: 60_000,
 		retry: false,
@@ -232,6 +239,10 @@ export function CodexComposer({
 			setMenuDismissed(false);
 			return false;
 		}
+		if (linked && (name === "swap" || name === "permissions"))
+			throw new Error(
+				"Change accounts and permissions on the desktop running this conversation.",
+			);
 		if (name === "swap") {
 			requestAccountSwap({
 				kind: "codex",
@@ -306,7 +317,10 @@ export function CodexComposer({
 		try {
 			for (const file of files) {
 				try {
-					const result = await resolveChatFile(file);
+					const result = await resolveChatFile(
+						file,
+						linked ? "linked" : undefined,
+					);
 					if (result.kind === "image") {
 						if (getCodexDraft(paneId).images.length >= MAX_CHAT_IMAGES) {
 							onError(IMAGE_LIMIT_MESSAGE);
@@ -571,7 +585,7 @@ export function CodexComposer({
 					>
 						<Plus size={23} />
 					</button>
-					<ComputerControl paneId={paneId} />
+					{!linked && <ComputerControl paneId={paneId} />}
 					<SessionComposerSettings
 						provider="Codex"
 						model={model}
@@ -617,12 +631,16 @@ export function CodexComposer({
 									]
 								: []),
 						]}
-						onModeChange={(value) => {
-							setPlan(value === "plan");
-							setPermission(
-								value === "plan" ? "default" : (value as CodexPermission),
-							);
-						}}
+						onModeChange={
+							linked
+								? undefined
+								: (value) => {
+										setPlan(value === "plan");
+										setPermission(
+											value === "plan" ? "default" : (value as CodexPermission),
+										);
+									}
+						}
 						effort={effort}
 						efforts={selected?.efforts ?? []}
 						effortUnavailableReason={

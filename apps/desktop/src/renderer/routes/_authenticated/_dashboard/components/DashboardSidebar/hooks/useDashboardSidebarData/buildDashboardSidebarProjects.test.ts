@@ -78,6 +78,63 @@ function build(params: {
 }
 
 describe("buildDashboardSidebarProjects", () => {
+	it("keeps the desktop visible on a collapsed project with the same name as a local one", () => {
+		const linked = {
+			projectId: "two",
+			hostId: "desktop",
+			linkedComputer: "Build PC",
+			hostIsOnline: false,
+		};
+		const [here, there] = build({
+			sidebarProjects: [
+				makeProject({ name: "Dev" }),
+				makeProject({ name: "Dev", id: "two", isCollapsed: true }),
+			],
+			visibleSidebarWorkspaces: [
+				makeWorkspace({ id: "local" }),
+				makeWorkspace({ ...linked, id: "review" }),
+				makeWorkspace({ ...linked, id: "checkout", type: "main" }),
+			],
+		});
+		expect(here.linkedWorkspace).toBeUndefined();
+		expect(there.linkedWorkspace).toMatchObject({
+			id: "checkout",
+			linkedComputer: "Build PC",
+			hostIsOnline: false,
+		});
+	});
+	it("distinguishes the linked project from the local checkout, including while reconnecting", () => {
+		const remote = { hostId: "other", linkedComputer: "Build PC" };
+		const [project] = build({
+			sidebarProjects: [makeProject({ name: "Example" })],
+			visibleSidebarWorkspaces: [
+				makeWorkspace({ id: "here", type: "main" }),
+				makeWorkspace({
+					...remote,
+					id: "there",
+					type: "main",
+					hostIsOnline: false,
+				}),
+				makeWorkspace({ ...remote, id: "review", name: "Review" }),
+			],
+		});
+		expect(project.linkedWorkspace).toBeUndefined();
+		const rows = project.children.flatMap((child) =>
+			child.type === "workspace" ? [child.workspace] : [],
+		);
+		expect(rows.find((w) => w.id === "here")?.name).toBe("local");
+		expect(rows.find((w) => w.id === "there")).toMatchObject({
+			name: "Example",
+			linkedComputer: "Build PC",
+			branch: "main",
+			hostIsOnline: false,
+		});
+		expect(rows.find((w) => w.id === "review")).toMatchObject({
+			name: "Review",
+			linkedComputer: "Build PC",
+		});
+	});
+
 	it("places a workspace inside the section it belongs to", () => {
 		const [project] = build({
 			sidebarSections: [makeSection({ id: "section-1", tabOrder: 1 })],

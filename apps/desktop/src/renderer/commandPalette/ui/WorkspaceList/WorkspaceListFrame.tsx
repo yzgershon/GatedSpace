@@ -178,7 +178,10 @@ function V2WorkspaceList({ query }: { query: string }) {
 					{group.workspaces.map((workspace) => {
 						const HostIcon =
 							workspace.hostType === "local-device" ? LuLaptop : LuMonitor;
-						const displayName = getV2WorkspaceDisplayName(workspace);
+						const displayName =
+							workspace.isLinkedDesktop && workspace.type === "main"
+								? workspace.branch || "Main workspace"
+								: getV2WorkspaceDisplayName(workspace);
 						return (
 							<CommandItem
 								key={workspace.id}
@@ -194,7 +197,9 @@ function V2WorkspaceList({ query }: { query: string }) {
 									<span className="min-w-0 truncate font-normal">
 										{displayName}
 									</span>
-									<CgLaptop className="!size-3.5 shrink-0 text-muted-foreground" />
+									{!workspace.isLinkedDesktop && (
+										<CgLaptop className="!size-3.5 shrink-0 text-muted-foreground" />
+									)}
 								</span>
 								<span className="flex min-w-0 max-w-44 items-center gap-1 text-muted-foreground text-xs">
 									<HostIcon className="!size-3 shrink-0" />

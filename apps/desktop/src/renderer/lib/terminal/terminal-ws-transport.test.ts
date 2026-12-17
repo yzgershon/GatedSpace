@@ -295,6 +295,66 @@ describe("terminal-ws-transport", () => {
 		]);
 	});
 
+	test("pausing the desktop cancels retry and reattaches immediately on resume without replaying input", () => {
+		jest.useFakeTimers();
+		const transport = createTransport();
+		const terminal = createMockTerminal();
+		const url = "ws://localhost/terminal/t1";
+		const update = (online: boolean) =>
+			connect(transport, terminal, url, online);
+		const attached = JSON.stringify({ type: "attached", terminalId: "t1" });
+		update(false);
+		expect(MockWebSocket.instances).toHaveLength(0);
+		update(true);
+		const first = MockWebSocket.instances[0];
+		if (!first) throw new Error("missing initial socket");
+		first.open();
+		first.message(attached);
+		first.close(1006);
+		expect(transport._reconnectTimer).not.toBeNull();
+		update(false);
+		expect(transport._reconnectTimer).toBeNull();
+		jest.advanceTimersByTime(120_000);
+		terminal.emitData("offline");
+		expect(MockWebSocket.instances).toHaveLength(1);
+		update(true);
+		update(true);
+		expect(MockWebSocket.instances).toHaveLength(2);
+		const second = MockWebSocket.instances[1];
+		if (!second) throw new Error("missing resumed socket");
+		second.open();
+		first.message(attached);
+		terminal.emitData("too early");
+		expect(second.sent).toEqual([]);
+		second.message(attached);
+		terminal.emitData("once");
+		expect(second.sent.map((s) => JSON.parse(s))).toEqual([
+			{ type: "resize", cols: 101, rows: 27 },
+			{ type: "input", data: "once" },
+		]);
+		update(false);
+		expect(second.readyState).toBe(MockWebSocket.CLOSED);
+		expect(transport.connectionState).toBe("disconnected");
+		expect(transport._reconnectTimer).toBeNull();
+	});
+
+	test("desktop status changes do not start an exited shell", () => {
+		const transport = createTransport();
+		const terminal = createMockTerminal();
+		const url = "ws://localhost/terminal/t1";
+		connect(transport, terminal, url, true);
+		const socket = MockWebSocket.instances[0];
+		if (!socket) throw new Error("missing socket");
+		socket.open();
+		socket.message(JSON.stringify({ type: "attached", terminalId: "t1" }));
+		socket.message(JSON.stringify({ type: "exit", exitCode: 0, signal: null }));
+		socket.close();
+		connect(transport, terminal, url, false);
+		connect(transport, terminal, url, true);
+		expect(MockWebSocket.instances).toHaveLength(1);
+		expect(transport._reconnectTimer).toBeNull();
+	});
+
 	test("recovers a half-open socket after the machine resumes from sleep", () => {
 		jest.useFakeTimers();
 		setSystemTime(new Date("2026-01-01T00:00:00Z"));

@@ -1,10 +1,20 @@
 import { useEffect, useMemo, useRef } from "react";
+import { placeDesktopSideSession } from "renderer/lib/linked-devices/launch";
+import {
+	applyLinkedTitle,
+	linkedToolKey,
+} from "renderer/lib/linked-devices/panes";
+import {
+	scheduleLinkedViewFlush,
+	useDeviceLinks,
+} from "renderer/lib/linked-devices/store";
 import { reconnectingSubscription } from "renderer/lib/reconnecting-subscription";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import type {
 	BrowserPanelRequest,
 	BrowserPanelResult,
 } from "shared/agent-browser";
+import { linkedPaneId } from "shared/linked-devices";
 import { browserRuntimeRegistry } from "../../hooks/usePaneRegistry/components/BrowserPane/browserRuntimeRegistry";
 import type { TerminalLauncher } from "../../hooks/useV2TerminalLauncher";
 import type { SessionPaneData } from "../../types";
@@ -16,6 +26,7 @@ export function useToolPanels(
 	host: string | null,
 	launcher: TerminalLauncher,
 	getSessionData?: () => SessionPaneData,
+	linkedHost?: string,
 ) {
 	const sessionDataRef = useRef(getSessionData);
 	sessionDataRef.current = getSessionData;
@@ -24,14 +35,40 @@ export function useToolPanels(
 	const tools = useMemo(
 		() =>
 			createToolPanels({
-				key: `gatedspace:workspace-tools:v1:${encodeURIComponent(host ?? "local")}:${workspaceId}`,
+				key: linkedHost
+					? linkedToolKey(linkedHost, workspaceId)
+					: `gatedspace:workspace-tools:v1:${encodeURIComponent(host ?? "local")}:${workspaceId}`,
 				storage: window.localStorage,
+				onLayoutSaved: linkedHost ? scheduleLinkedViewFlush : undefined,
 				createTerminal: () => launcherRef.current.create(),
 				getSessionData: () => sessionDataRef.current?.() ?? {},
+				openSideSession: linkedHost
+					? (data, place) =>
+							placeDesktopSideSession(
+								linkedHost,
+								workspaceId,
+								data.provider ?? "claude",
+								place,
+							)
+					: undefined,
 			}),
-		[host, workspaceId],
+		[host, workspaceId, linkedHost],
 	);
 	useEffect(() => tools.connect(), [tools]);
+	const catalog = useDeviceLinks((s) =>
+		linkedHost && s.catalog?.machineId === linkedHost ? s.catalog : null,
+	);
+	useEffect(() => {
+		if (!linkedHost || !catalog) return;
+		for (const ref of catalog.sessions) {
+			if (ref.workspaceId === workspaceId)
+				applyLinkedTitle(
+					tools.store,
+					linkedPaneId(linkedHost, workspaceId, ref.key),
+					ref,
+				);
+		}
+	}, [catalog, linkedHost, tools, workspaceId]);
 	useEffect(() => {
 		return reconnectingSubscription<BrowserPanelRequest>(
 			(observer) =>

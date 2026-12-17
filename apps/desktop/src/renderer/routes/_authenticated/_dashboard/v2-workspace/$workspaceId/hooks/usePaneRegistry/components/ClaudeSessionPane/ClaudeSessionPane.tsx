@@ -17,6 +17,7 @@ import type { ClaudeAccount } from "renderer/components/ClaudeAccountSwap";
 import { useWorkspaceHostTarget } from "renderer/hooks/host-service/useWorkspaceHostUrl";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { SessionPaneSkeleton } from "renderer/routes/_authenticated/_dashboard/v2-workspace/components/SessionPaneSkeleton";
+import { linkedPane } from "shared/linked-devices";
 import { SessionView } from "./SessionView";
 import { getPinnedAccount, subscribePinnedAccount } from "./session-account";
 import { recordSessionModel, swapSessionAccount } from "./sessionStore";
@@ -38,6 +39,7 @@ export interface ClaudeSessionPaneProps {
 	isActive?: boolean;
 	/** Optional model id; omit for the CLI default. */
 	model?: string;
+	linkedLaunch?: boolean;
 	/** Session id saved on the pane from a previous run, if any. */
 	resumeSessionId?: string;
 	/** Open a forked copy under a fresh id instead of resuming in place. */
@@ -49,6 +51,7 @@ export interface ClaudeSessionPaneProps {
 }
 
 function ClaudeSessionPaneInner({
+	linkedLaunch,
 	paneId,
 	workspaceId,
 	cwd,
@@ -69,6 +72,7 @@ function ClaudeSessionPaneInner({
 	model?: string;
 	resumeSessionId?: string;
 	forkSession?: boolean;
+	linkedLaunch?: boolean;
 	launch: ClaudePresetLaunch;
 	onSessionId?: (sessionId: string) => void;
 }) {
@@ -86,6 +90,7 @@ function ClaudeSessionPaneInner({
 		restart,
 		restoring,
 	} = useClaudeSession({
+		linkedLaunch,
 		paneKey: paneId,
 		workspaceId,
 		cwd,
@@ -129,7 +134,7 @@ function ClaudeSessionPaneInner({
 			// while a turn is running — which is exactly when you want to check what
 			// a long turn is costing you, and precisely when the live session
 			// refuses to answer.
-			if (command === "/usage") {
+			if (command === "/usage" && !linkedPane(paneId)) {
 				const report = await electronTrpcClient.usage.refreshLimits
 					.mutate({ force: true, configDir: accountConfigDir ?? undefined })
 					.catch(() => null);
@@ -167,7 +172,7 @@ function ClaudeSessionPaneInner({
 	 * falling back to the active account is right rather than wrong.
 	 */
 	useEffect(() => {
-		if (status === "streaming") return;
+		if (status === "streaming" || linkedPane(paneId)) return;
 		let current = true;
 		void electronTrpcClient.usage.refreshLimits
 			.mutate(accountConfigDir ? { configDir: accountConfigDir } : {})
@@ -190,7 +195,7 @@ function ClaudeSessionPaneInner({
 		return () => {
 			current = false;
 		};
-	}, [status, accountConfigDir]);
+	}, [status, accountConfigDir, paneId]);
 
 	/*
 	 * `/swap`. The pin is read through `useSyncExternalStore` rather than held in
@@ -225,14 +230,14 @@ function ClaudeSessionPaneInner({
 			onFastChange={setFast}
 			onSearchFiles={searchFiles}
 			onRunCommand={runCommand}
-			onSwapAccount={swapAccount}
+			onSwapAccount={linkedPane(paneId) ? undefined : swapAccount}
 			pinnedAccountId={pinnedAccountId}
 			accountConfigDir={accountConfigDir}
 			draftKey={paneId}
 			limits={limits}
 			paneCount={paneCount}
 			isActive={isActive}
-			onRestart={restart}
+			onRestart={linkedPane(paneId) ? undefined : restart}
 			onContinue={() =>
 				electronTrpcClient.claudeSession.continueStoppedTurn.mutate({
 					key: paneId,
@@ -245,6 +250,7 @@ function ClaudeSessionPaneInner({
 }
 
 export function ClaudeSessionPane({
+	linkedLaunch,
 	paneId,
 	workspaceId,
 	paneCount,
@@ -273,7 +279,11 @@ export function ClaudeSessionPane({
 	// lives on another machine that would run the wrong binary against a path
 	// that means something different here — quietly doing the wrong thing. The
 	// terminal goes through the host, so it still works.
-	if (hostTarget.status === "ready" && hostTarget.kind === "remote") {
+	if (
+		hostTarget.status === "ready" &&
+		hostTarget.kind === "remote" &&
+		linkedPane(paneId)?.machineId !== hostTarget.hostId
+	) {
 		return (
 			<div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
 				<p className="text-sm text-muted-foreground">
@@ -291,12 +301,17 @@ export function ClaudeSessionPane({
 	// that is about to appear rather than centred text: this is the first thing
 	// on screen when the app reopens a saved session, and a lone "Loading…"
 	// there is what made a launch look like it had failed.
-	if (!cwd || !launchReady) {
+	if (
+		!cwd ||
+		(!launchReady && !linkedPane(paneId)) ||
+		hostTarget.status !== "ready"
+	) {
 		return <SessionPaneSkeleton className="h-full" />;
 	}
 
 	return (
 		<ClaudeSessionPaneInner
+			linkedLaunch={linkedLaunch}
 			paneId={paneId}
 			workspaceId={workspaceId}
 			cwd={cwd}

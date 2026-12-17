@@ -5,6 +5,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useRelayUrl } from "renderer/hooks/useRelayUrl";
 import { getHostServiceWsToken } from "renderer/lib/host-service-auth";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
+import {
+	useDeviceLinks,
+	watchDeviceLinks,
+} from "renderer/lib/linked-devices/store";
+import { linkedWorkspaceHint } from "renderer/lib/linked-devices/workspaces";
+import { LOCAL_ORG_ID } from "renderer/lib/local-mode";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
 import {
@@ -13,6 +19,7 @@ import {
 	getHostWorkspacesQueryKey,
 	type HostWorkspaceItem,
 	type HostWorkspaceRow,
+	hostSnapshotKey,
 	isHostWorkspacesReady,
 	loadHostWorkspacesSnapshot,
 	mergeHostWorkspaces,
@@ -49,6 +56,7 @@ export interface UseHostWorkspacesResult {
 	isReady: boolean;
 	/** Successful local read, unlike isReady which also includes failed queries. */
 	localWorkspacesLoaded: boolean;
+	linkHint: ReturnType<typeof linkedWorkspaceHint>;
 	cache: HostWorkspacesCacheOps;
 }
 
@@ -68,9 +76,32 @@ export interface UseHostWorkspacesResult {
 export function useHostWorkspacesSource(): UseHostWorkspacesResult {
 	const collections = useCollections();
 	const queryClient = useQueryClient();
-	const { activeHostUrl, machineId, hostServiceSettled } =
+	const { activeHostUrl, machineId, hostServiceSettled, activeOrganizationId } =
 		useLocalHostService();
 	const relayUrl = useRelayUrl();
+	useEffect(
+		() => watchDeviceLinks(activeOrganizationId),
+		[activeOrganizationId],
+	);
+	const linkedId = useDeviceLinks((s) => s.desktop?.machineId);
+	const linkCacheId = useDeviceLinks((s) => s.desktop?.cacheId);
+	const desktopName = useDeviceLinks((s) => s.desktop?.name);
+	const clientName = useDeviceLinks((s) =>
+		s.hosting ? s.client?.name : undefined,
+	);
+	const connected = useDeviceLinks((s) => s.online);
+	const linkKnown = useDeviceLinks((s) => s.received);
+	// First launch after a forced shutdown may only have the paired host and
+	// its last snapshot. Give it a bounded chance before treating the PC as new.
+	const [initialWaitOver, setInitialWaitOver] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setInitialWaitOver(true), 4500);
+		return () => clearTimeout(timer);
+	}, []);
+	const linkedUrl = useDeviceLinks((s) => s.proxy?.url);
+	const linkedOnline = useDeviceLinks(
+		(s) => s.online && s.catalog?.workspaceReady !== false,
+	);
 
 	const { data: hosts = [] } = useLiveQuery(
 		(q) =>
@@ -87,16 +118,33 @@ export function useHostWorkspacesSource(): UseHostWorkspacesResult {
 		[collections],
 	);
 
-	const targets = useMemo(
-		() =>
-			deriveHostWorkspacesQueryTargets({
-				activeHostUrl,
-				hosts,
-				machineId,
-				relayUrl,
-			}),
-		[activeHostUrl, hosts, machineId, relayUrl],
-	);
+	const targets = useMemo(() => {
+		const rows = deriveHostWorkspacesQueryTargets({
+			activeHostUrl,
+			hosts: hosts.filter((host) => host.machineId !== linkedId),
+			machineId,
+			relayUrl,
+		});
+		if (linkedId && linkCacheId && linkedId !== machineId)
+			rows.push({
+				machineId: linkedId,
+				linkCacheId,
+				linkedComputer: desktopName,
+				organizationId: LOCAL_ORG_ID,
+				hostUrl: linkedUrl ?? null,
+				isLocal: false,
+			});
+		return rows;
+	}, [
+		activeHostUrl,
+		hosts,
+		machineId,
+		relayUrl,
+		linkedId,
+		linkedUrl,
+		linkCacheId,
+		desktopName,
+	]);
 
 	// Last-seen snapshots hydrate once per (org, host); live data always wins.
 	const [snapshots, setSnapshots] = useState<Map<string, HostWorkspaceRow[]>>(
@@ -105,16 +153,14 @@ export function useHostWorkspacesSource(): UseHostWorkspacesResult {
 	useEffect(() => {
 		let cancelled = false;
 		for (const target of targets) {
-			if (snapshots.has(target.machineId)) continue;
-			void loadHostWorkspacesSnapshot(
-				target.organizationId,
-				target.machineId,
-			).then((rows) => {
+			const key = hostSnapshotKey(target);
+			if (snapshots.has(key)) continue;
+			void loadHostWorkspacesSnapshot(target).then((rows) => {
 				if (cancelled || !rows) return;
 				setSnapshots((prev) => {
-					if (prev.has(target.machineId)) return prev;
+					if (prev.has(key)) return prev;
 					const next = new Map(prev);
-					next.set(target.machineId, rows);
+					next.set(key, rows);
 					return next;
 				});
 			});
@@ -127,7 +173,9 @@ export function useHostWorkspacesSource(): UseHostWorkspacesResult {
 	const queries = useQueries({
 		queries: targets.map((target) => ({
 			queryKey: getHostWorkspacesQueryKey(target),
-			enabled: target.hostUrl !== null,
+			enabled:
+				target.hostUrl !== null &&
+				(target.machineId !== linkedId || linkedOnline),
 			refetchInterval: WORKSPACES_FALLBACK_REFETCH_INTERVAL_MS,
 			// The local host is reachable at 127.0.0.1 even with the machine
 			// offline — the default "online" networkMode would pause these
@@ -144,13 +192,21 @@ export function useHostWorkspacesSource(): UseHostWorkspacesResult {
 			queryFn: async (): Promise<HostWorkspaceRow[]> => {
 				if (!target.hostUrl) return [];
 				const client = getHostServiceClientByUrl(target.hostUrl);
-				const rows =
+				const result =
 					(await client.workspace.list.query()) as HostWorkspaceRow[];
-				saveHostWorkspacesSnapshot(
-					target.organizationId,
-					target.machineId,
-					rows,
-				);
+				// A personal desktop can have an organization unknown on this laptop.
+				// Keep its workspace IDs and mark them as private, never relay targets.
+				const rows =
+					target.machineId === linkedId
+						? result
+								.filter((row) => row.hostId === linkedId)
+								.map((row) => ({ ...row, organizationId: LOCAL_ORG_ID }))
+						: result;
+				if (
+					!target.linkCacheId ||
+					target.linkCacheId === useDeviceLinks.getState().desktop?.cacheId
+				)
+					saveHostWorkspacesSnapshot(target, rows);
 				return rows;
 			},
 		})),
@@ -161,7 +217,8 @@ export function useHostWorkspacesSource(): UseHostWorkspacesResult {
 	useEffect(() => {
 		const cleanups: Array<() => void> = [];
 		for (const target of targets) {
-			if (!target.hostUrl) continue;
+			if (!target.hostUrl || (target.machineId === linkedId && !linkedOnline))
+				continue;
 			const hostUrl = target.hostUrl;
 			const bus = getEventBus(hostUrl, () => getHostServiceWsToken(hostUrl));
 			const removeListener = bus.on(
@@ -181,11 +238,7 @@ export function useHostWorkspacesSource(): UseHostWorkspacesResult {
 								workspaceId,
 							);
 							if (next && next !== rows) {
-								saveHostWorkspacesSnapshot(
-									target.organizationId,
-									target.machineId,
-									next,
-								);
+								saveHostWorkspacesSnapshot(target, next);
 							}
 							return next;
 						},
@@ -201,7 +254,7 @@ export function useHostWorkspacesSource(): UseHostWorkspacesResult {
 		return () => {
 			for (const cleanup of cleanups) cleanup();
 		};
-	}, [targets, queryClient]);
+	}, [targets, queryClient, linkedId, linkedOnline]);
 
 	const workspaces = useMemo(
 		() =>
@@ -211,13 +264,16 @@ export function useHostWorkspacesSource(): UseHostWorkspacesResult {
 					const live = query?.data;
 					return {
 						target,
-						rows: live ?? snapshots.get(target.machineId),
-						reachable: live !== undefined && !query?.isError,
+						rows: live ?? snapshots.get(hostSnapshotKey(target)),
+						reachable:
+							live !== undefined &&
+							!query?.isError &&
+							(target.machineId !== linkedId || linkedOnline),
 					};
 				}),
 				cloudRows,
 			}),
-		[targets, queries, snapshots, cloudRows],
+		[targets, queries, snapshots, cloudRows, linkedId, linkedOnline],
 	);
 
 	// Readiness reflects host discovery + host-query settlement only. The
@@ -230,20 +286,35 @@ export function useHostWorkspacesSource(): UseHostWorkspacesResult {
 		(query, index) =>
 			query.isSuccess ||
 			query.isError ||
+			(targets[index]?.machineId === linkedId && !linkedOnline) ||
 			targets[index]?.hostUrl === null ||
-			snapshots.has(targets[index]?.machineId ?? ""),
+			snapshots.has(hostSnapshotKey(targets[index])),
 	);
-	const isReady = isHostWorkspacesReady({
-		targetsSettled,
-		activeHostUrl,
-		hostServiceSettled,
-	});
+	const linkedListKnown =
+		!linkedId ||
+		targets.some(
+			(target, index) =>
+				target.machineId === linkedId &&
+				(snapshots.has(hostSnapshotKey(target)) ||
+					queries[index]?.isSuccess ||
+					queries[index]?.isError),
+		);
+	const isReady =
+		(initialWaitOver || (linkKnown && linkedListKnown)) &&
+		isHostWorkspacesReady({
+			targetsSettled,
+			activeHostUrl,
+			hostServiceSettled,
+		});
 
 	const cache = useMemo<HostWorkspacesCacheOps>(() => {
 		const targetFor = (hostId: string) =>
 			targets.find((target) => target.machineId === hostId);
 		return {
-			resolveHostUrl: (hostId) => targetFor(hostId)?.hostUrl ?? null,
+			resolveHostUrl: (hostId) =>
+				hostId === linkedId
+					? (linkedUrl ?? null)
+					: (targetFor(hostId)?.hostUrl ?? null),
 			upsertWorkspace: (row) => {
 				const target = targetFor(row.hostId);
 				if (!target) return;
@@ -276,11 +347,29 @@ export function useHostWorkspacesSource(): UseHostWorkspacesResult {
 				});
 			},
 		};
-	}, [targets, queryClient]);
+	}, [targets, queryClient, linkedId, linkedUrl]);
 
 	const localWorkspacesLoaded = targets.some(
 		(target, index) =>
 			target.machineId === machineId && queries[index]?.isSuccess,
 	);
-	return { workspaces, isReady, localWorkspacesLoaded, cache };
+	const linkedQuery =
+		linkedId && linkedId !== machineId
+			? queries[targets.findIndex((target) => target.machineId === linkedId)]
+			: undefined;
+	const linkHint = linkedWorkspaceHint({
+		desktop: desktopName,
+		client: clientName,
+		connected,
+		hasRows:
+			!!linkedId &&
+			workspaces.some(
+				(row) =>
+					row.hostId === linkedId &&
+					row.source === "host" &&
+					row.organizationId === LOCAL_ORG_ID,
+			),
+		status: linkedOnline && linkedUrl ? linkedQuery?.status : undefined,
+	});
+	return { workspaces, isReady, localWorkspacesLoaded, linkHint, cache };
 }

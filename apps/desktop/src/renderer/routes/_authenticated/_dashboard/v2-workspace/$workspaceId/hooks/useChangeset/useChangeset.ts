@@ -1,5 +1,6 @@
 import { workspaceTrpc } from "@superset/workspace-client";
 import { useMemo } from "react";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import type { FileStatus } from "../../components/StatusIndicator";
 import { useWorkspaceGitStatus } from "../../providers/WorkspaceGitStatusProvider";
 import { buildChangesetFiles } from "./buildChangesetFiles";
@@ -22,6 +23,7 @@ export function useChangeset({
 	ref,
 }: UseChangesetArgs): UseChangesetResult {
 	const gitStatus = useWorkspaceGitStatus();
+	const { hostReady } = useWorkspace();
 	const commitQuery = workspaceTrpc.git.getCommitFiles.useQuery(
 		ref.kind === "commit"
 			? {
@@ -31,7 +33,7 @@ export function useChangeset({
 				}
 			: { workspaceId, commitHash: "" },
 		{
-			enabled: ref.kind === "commit",
+			enabled: hostReady && ref.kind === "commit",
 			staleTime: Number.POSITIVE_INFINITY,
 		},
 	);

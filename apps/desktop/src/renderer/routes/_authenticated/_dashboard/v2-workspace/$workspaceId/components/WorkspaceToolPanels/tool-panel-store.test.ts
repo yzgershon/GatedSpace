@@ -23,6 +23,41 @@ function setup(saved?: string) {
 }
 
 describe("workspace tool panels", () => {
+	test("linked panels flush the saved shell identity once, even across focus changes", async () => {
+		let saved: string | null = null;
+		const snapshots: (string | null)[] = [];
+		const options = {
+			key: "linked-workspace",
+			storage: {
+				getItem: () => saved,
+				setItem: (_key: string, value: string) => {
+					saved = value;
+				},
+			},
+			createTerminal: async () => "desktop-shell",
+			onLayoutSaved: () => snapshots.push(saved),
+		};
+		const tools = createToolPanels(options);
+		const disconnect = tools.connect();
+		await tools.open("right", "terminal");
+		const active = tools.state.getState().right.activeTabId;
+		expect(active).toBeTruthy();
+		disconnect();
+		expect(snapshots).toEqual([saved]);
+		expect(snapshots[0]).toContain("desktop-shell");
+
+		const restored = createToolPanels(options);
+		const close = restored.connect();
+		expect(restored.state.getState().right).toMatchObject({
+			open: true,
+			activeTabId: active,
+		});
+		expect(restored.store.getState().tabs).toEqual(tools.store.getState().tabs);
+		restored.focus("right");
+		close();
+		expect(snapshots).toHaveLength(1);
+	});
+
 	test("closing tabs in a long strip selects neighbors without jumping across panels", () => {
 		const { tools, disconnect } = setup();
 		const ids = Array.from({ length: 55 }, () =>

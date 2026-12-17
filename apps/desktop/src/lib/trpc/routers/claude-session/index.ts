@@ -13,8 +13,10 @@ import { getSessionCost } from "main/lib/claude-session/cost-store";
 import { claudeSessionManager } from "main/lib/claude-session/session-manager";
 import { loadSessionTranscript } from "main/lib/claude-session/transcript";
 import { resolveActiveConfigDir } from "main/lib/claude-session/transport";
+import { readProfileLimits } from "main/lib/claude-session/usage-refresh";
 import type { ClaudeStreamEvent } from "shared/claude-session/events";
 import { chatImageSchema, MAX_CHAT_IMAGES } from "shared/image-attachments";
+import type { LinkedClaudeReplay } from "shared/linked-claude";
 import { z } from "zod";
 import { publicProcedure, router } from "../..";
 
@@ -243,6 +245,18 @@ export const createClaudeSessionRouter = () => {
 		isRunning: publicProcedure
 			.input(z.object({ key: z.string() }))
 			.query(({ input }) => claudeSessionManager.isRunning(input.key)),
+		// Resolve the account on the machine that owns this pane. The other
+		// computer never supplies or receives a local profile path.
+		limits: publicProcedure
+			.input(z.object({ key: z.string() }))
+			.query(({ input }) => {
+				const dir = claudeSessionManager.getAttachment(input.key)?.configDir;
+				return dir ? readProfileLimits(dir) : null;
+			}),
+		// Local renderer only. The linked session allowlist excludes account paths.
+		attachment: publicProcedure
+			.input(z.object({ key: z.string() }))
+			.query(({ input }) => claudeSessionManager.getAttachment(input.key)),
 
 		/**
 		 * Forward every protocol event for this session key to the renderer,
@@ -253,13 +267,21 @@ export const createClaudeSessionRouter = () => {
 		 * live event can slip through the gap between them.
 		 */
 		stream: publicProcedure
-			.input(z.object({ key: z.string() }))
+			.input(z.object({ key: z.string(), adopt: z.boolean().optional() }))
 			.subscription(({ input }) => {
-				return observable<ClaudeStreamEvent>((emit) => {
-					for (const event of claudeSessionManager.getBufferedEvents(
-						input.key,
-					)) {
-						emit.next(event);
+				return observable<ClaudeStreamEvent | LinkedClaudeReplay>((emit) => {
+					const live = claudeSessionManager.getBufferedEvents(input.key);
+					if (input.adopt) {
+						emit.next({
+							type: "linked_replay",
+							past: [],
+							live,
+							mode: claudeSessionManager.getSessionMode(input.key),
+							effort: claudeSessionManager.getSessionEffort(input.key),
+							costUsd: 0,
+						});
+					} else {
+						for (const event of live) emit.next(event);
 					}
 					const handler = (event: ClaudeStreamEvent) => emit.next(event);
 					claudeSessionManager.on(`event:${input.key}`, handler);

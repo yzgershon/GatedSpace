@@ -2,6 +2,39 @@ import { describe, expect, test } from "bun:test";
 import { appendFileReference, resolveChatFile } from "./chat-file-attachments";
 
 describe("chat file attachments", () => {
+	test("linked agents get visible text instead of a laptop path", async () => {
+		const file = new File(["one copy"], "brief.md");
+		expect(await resolveChatFile(file, "linked")).toEqual({
+			kind: "reference",
+			text: "File: brief.md\n```\none copy\n```",
+		});
+	});
+	test("linked images use the ordinary image pipeline", async () => {
+		const file = new File(
+			[new Uint8Array([0x89, 0x50, 0x4e, 0x47])],
+			"photo.png",
+		);
+		expect(await resolveChatFile(file, "linked")).toEqual({
+			kind: "image",
+			mime: "image/png",
+		});
+	});
+	test("linked attachments reject folders, binaries and oversized text", async () => {
+		const folder = new File([], "folder");
+		folder.slice = () => {
+			throw new Error("Is a directory");
+		};
+		for (const file of [
+			folder,
+			new File(["word"], "example.docx"),
+			new File(["a\0b"], "binary.txt"),
+			new File(["a".repeat(200_001)], "large.txt"),
+		]) {
+			await expect(resolveChatFile(file, "linked")).rejects.toThrow(
+				"linked desktop",
+			);
+		}
+	});
 	for (const name of [
 		"brief.pdf",
 		"Essay draft.docx",

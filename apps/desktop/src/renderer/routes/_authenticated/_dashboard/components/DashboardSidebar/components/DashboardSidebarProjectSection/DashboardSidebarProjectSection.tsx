@@ -8,9 +8,12 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@superset/ui/dropdown-menu";
+import { useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "framer-motion";
 import { MoreHorizontal } from "lucide-react";
 import { useMemo } from "react";
+import { useDesktopSessionMenu } from "renderer/lib/linked-devices/launch";
+import { requestWorkspaceRename } from "renderer/lib/linked-devices/rename-actions";
 import type { DashboardSidebarProject } from "../../types";
 import { getProjectChildrenWorkspaces } from "../../utils/projectChildren";
 import { DashboardSidebarWorkspaceItem } from "../DashboardSidebarWorkspaceItem";
@@ -66,6 +69,20 @@ export function DashboardSidebarProjectSection({
 	});
 
 	const totalWorkspaceCount = flattenedCollapsedWorkspaces.length;
+	const navigate = useNavigate();
+	const desktop = project.linkedWorkspace;
+	const rename = desktop
+		? () => requestWorkspaceRename(desktop, project.name, true)
+		: startRename;
+	const openSessions = desktop
+		? () => {
+				useDesktopSessionMenu.setState(desktop.id);
+				void navigate({
+					to: "/v2-workspace/$workspaceId",
+					params: { workspaceId: desktop.id },
+				});
+			}
+		: undefined;
 
 	if (isSidebarCollapsed) {
 		return (
@@ -74,11 +91,15 @@ export function DashboardSidebarProjectSection({
 				onOpenInFinder={handleOpenInFinder}
 				onOpenSettings={handleOpenSettings}
 				onRemoveFromSidebar={confirmRemoveFromSidebar}
-				onRename={startRename}
+				onRename={rename}
+				computer={desktop?.linkedComputer}
+				onDesktopSession={openSessions}
 			>
 				<div>
 					<DashboardSidebarCollapsedProjectContent
 						projectName={project.name}
+						computer={desktop?.linkedComputer}
+						offline={desktop?.hostIsOnline === false}
 						iconUrl={project.iconUrl}
 						isCollapsed={project.isCollapsed}
 						totalWorkspaceCount={totalWorkspaceCount}
@@ -127,15 +148,19 @@ export function DashboardSidebarProjectSection({
 								</button>
 							</DropdownMenuTrigger>
 							<DropdownMenuContent align="start">
-								<DropdownMenuItem onSelect={startRename}>
+								<DropdownMenuItem onSelect={rename}>
 									Rename project
 								</DropdownMenuItem>
-								<DropdownMenuItem onSelect={handleOpenInFinder}>
-									Open in File Explorer
-								</DropdownMenuItem>
-								<DropdownMenuItem onSelect={handleOpenSettings}>
-									Project settings
-								</DropdownMenuItem>
+								{!desktop && (
+									<>
+										<DropdownMenuItem onSelect={handleOpenInFinder}>
+											Open in File Explorer
+										</DropdownMenuItem>
+										<DropdownMenuItem onSelect={handleOpenSettings}>
+											Project settings
+										</DropdownMenuItem>
+									</>
+								)}
 								<DropdownMenuItem onSelect={handleNewSection}>
 									New group
 								</DropdownMenuItem>
@@ -157,10 +182,14 @@ export function DashboardSidebarProjectSection({
 				onOpenInFinder={handleOpenInFinder}
 				onOpenSettings={handleOpenSettings}
 				onRemoveFromSidebar={confirmRemoveFromSidebar}
-				onRename={startRename}
+				onRename={rename}
+				computer={desktop?.linkedComputer}
+				onDesktopSession={openSessions}
 			>
 				<DashboardSidebarProjectRow
 					projectName={project.name}
+					computer={desktop?.linkedComputer}
+					offline={desktop?.hostIsOnline === false}
 					iconUrl={project.iconUrl}
 					totalWorkspaceCount={totalWorkspaceCount}
 					isCollapsed={project.isCollapsed}
@@ -169,9 +198,9 @@ export function DashboardSidebarProjectSection({
 					onRenameValueChange={setRenameValue}
 					onSubmitRename={submitRename}
 					onCancelRename={cancelRename}
-					onStartRename={startRename}
+					onStartRename={rename}
 					onToggleCollapse={() => onToggleCollapse(project.id)}
-					onNewWorkspace={handleNewWorkspace}
+					onNewWorkspace={openSessions ?? handleNewWorkspace}
 					{...(dragHandleAttributes ?? {})}
 					{...(dragHandleListeners ?? {})}
 				/>

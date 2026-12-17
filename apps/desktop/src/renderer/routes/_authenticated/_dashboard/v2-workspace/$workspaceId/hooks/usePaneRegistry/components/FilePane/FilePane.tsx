@@ -1,7 +1,9 @@
 import type { RendererContext } from "@superset/panes";
 import { alert } from "@superset/ui/atoms/Alert";
+import { toast } from "@superset/ui/sonner";
 import { useCallback, useEffect } from "react";
 import { getBaseName } from "renderer/lib/pathBasename";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import { useSharedFileDocument } from "../../../../state/fileDocumentStore";
 import type { FilePaneData, PaneViewerData } from "../../../../types";
 import { ErrorState } from "./components/ErrorState";
@@ -18,6 +20,7 @@ interface FilePaneProps {
 export function FilePane({ context, workspaceId }: FilePaneProps) {
 	const data = context.pane.data as FilePaneData;
 	const { filePath } = data;
+	const { isLocal } = useWorkspace();
 
 	const document = useSharedFileDocument({
 		workspaceId,
@@ -42,31 +45,43 @@ export function FilePane({ context, workspaceId }: FilePaneProps) {
 		}
 	}, [document.dirty, context.pane.pinned, context.actions]);
 
-	const hasConflict = document.conflict !== null;
+	const conflict = document.conflict;
 	useEffect(() => {
-		if (!hasConflict) return;
+		if (!conflict) return;
 		const name = getBaseName(filePath);
 		alert({
-			title: `Do you want to save the changes you made to ${name}?`,
-			description: "Your changes will be lost if you don't save them.",
+			title: isLocal
+				? `${name} changed on disk`
+				: `${name} changed on the desktop`,
+			description:
+				"Your draft is still here. Reload to discard your draft, or overwrite the newer file with your edits.",
 			actions: [
 				{
-					label: "Save",
+					label: "Overwrite",
+					variant: "destructive",
 					onClick: () => document.resolveConflict("overwrite"),
 				},
 				{
-					label: "Don't Save",
+					label: isLocal ? "Reload from disk" : "Reload from desktop",
 					variant: "secondary",
-					onClick: () => document.resolveConflict("reload"),
+					onClick: async () => {
+						try {
+							await document.resolveConflict("reload");
+						} catch {
+							toast.error(
+								"Couldn’t reload the file. Your draft is still here.",
+							);
+						}
+					},
 				},
 				{
-					label: "Cancel",
+					label: "Keep editing",
 					variant: "ghost",
 					onClick: () => document.resolveConflict("keep"),
 				},
 			],
 		});
-	}, [hasConflict, document, filePath]);
+	}, [conflict, document, filePath, isLocal]);
 
 	const handleChangeView = useCallback(
 		(viewId: string) => {

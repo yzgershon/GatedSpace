@@ -80,7 +80,7 @@ export function useV2WorkspaceRun({
 	matchedPresets,
 	resolvePresetCommands,
 }: UseV2WorkspaceRunArgs) {
-	const { workspace } = useWorkspace();
+	const { workspace, hostReady } = useWorkspace();
 	const workspaceId = workspace.id;
 	const projectId = workspace.projectId;
 	const collections = useCollections();
@@ -105,7 +105,10 @@ export function useV2WorkspaceRun({
 	);
 
 	const { data: configRunDefinition } =
-		workspaceTrpc.config.getWorkspaceRunDefinition.useQuery({ projectId });
+		workspaceTrpc.config.getWorkspaceRunDefinition.useQuery(
+			{ projectId },
+			{ enabled: hostReady },
+		);
 
 	const resolvedMatchedPresets = useMemo(
 		() =>

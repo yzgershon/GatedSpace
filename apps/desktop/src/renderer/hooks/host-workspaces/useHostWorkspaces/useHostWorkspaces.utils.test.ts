@@ -1,5 +1,76 @@
 import { describe, expect, test } from "bun:test";
-import { isHostWorkspacesReady } from "./useHostWorkspaces.utils";
+import {
+	getHostWorkspacesQueryKey,
+	type HostWorkspaceRow,
+	type HostWorkspacesQueryTarget,
+	hostSnapshotKey,
+	isHostWorkspacesReady,
+	mergeHostWorkspaces,
+} from "./useHostWorkspaces.utils";
+
+describe("installed workspace isolation", () => {
+	const target: HostWorkspacesQueryTarget = {
+		organizationId: "local",
+		machineId: "desktop",
+		isLocal: false,
+		hostUrl: null,
+	};
+	const first = { ...target, linkCacheId: "first" };
+	const second = { ...target, linkCacheId: "second" };
+
+	test("only a paired host labels its live and cached workspaces with the computer name", () => {
+		const row = {
+			id: "workspace",
+			hostId: target.machineId,
+			organizationId: target.organizationId,
+		} as HostWorkspaceRow;
+		for (const reachable of [true, false]) {
+			const [desktop, other, cloud] = mergeHostWorkspaces({
+				hostResults: [
+					{
+						target: { ...first, linkedComputer: "Build PC" },
+						rows: [row],
+						reachable,
+					},
+					{
+						target: { ...target, machineId: "other" },
+						rows: [{ ...row, id: "other", hostId: "other" }],
+						reachable,
+					},
+				],
+				cloudRows: [{ ...row, id: "cloud", hostId: "cloud" }],
+			});
+			expect(desktop.linkedComputer).toBe("Build PC");
+			expect(desktop.hostReachable).toBe(reachable);
+			expect(other.linkedComputer).toBeUndefined();
+			expect(cloud.linkedComputer).toBeUndefined();
+		}
+	});
+
+	test("last-seen desktop projects persist across reconnects only within the same pairing", () => {
+		expect(hostSnapshotKey(target)).toBe("host-workspaces:v1:local:desktop");
+		const reconnected = { ...first, hostUrl: "http://localhost:9001" };
+		expect(hostSnapshotKey(reconnected)).toBe(hostSnapshotKey(first));
+		for (const other of [target, second]) {
+			expect(hostSnapshotKey(other)).not.toBe(hostSnapshotKey(first));
+			expect(getHostWorkspacesQueryKey(other)).not.toEqual(
+				getHostWorkspacesQueryKey(first),
+			);
+		}
+	});
+
+	test("a stale relay entry cannot fill in while the paired PC is still connecting", () => {
+		const cloudRows = [
+			{ id: "wrong-project", hostId: "desktop" },
+			{ id: "separate-project", hostId: "another-desktop" },
+		] as Parameters<typeof mergeHostWorkspaces>[0]["cloudRows"];
+		const merged = mergeHostWorkspaces({
+			cloudRows,
+			hostResults: [{ target: first, rows: undefined, reachable: false }],
+		});
+		expect(merged.map((row) => row.id)).toEqual(["separate-project"]);
+	});
+});
 
 describe("isHostWorkspacesReady", () => {
 	test("is NOT ready before the host service has been asked to start", () => {

@@ -15,11 +15,13 @@ export function ReleaseGallery({
 	onOpenChange,
 	version,
 	entries,
+	onOpenComputers,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	version: string;
 	entries: ReturnType<typeof releaseHighlightsFor>;
+	onOpenComputers: () => void;
 }) {
 	const cards = [...entries]
 		.reverse()
@@ -36,6 +38,8 @@ export function ReleaseGallery({
 	}, [open]);
 	const selected = Math.min(index, Math.max(0, cards.length - 1));
 	const card = cards[selected];
+	const computers =
+		card && "action" in card && card.action === "linked-computers";
 	const select = (next: number) => {
 		setIndex(Math.max(0, Math.min(cards.length - 1, next)));
 		setDetails(false);
@@ -70,7 +74,7 @@ export function ReleaseGallery({
 							aria-live="polite"
 							aria-atomic="true"
 						>
-							<ReleaseArtwork title={card.title} />
+							<ReleaseArtwork title={card.title} computers={computers} />
 							<div className="release-copy">
 								{card.version !== version && (
 									<span className="release-earlier">
@@ -79,19 +83,29 @@ export function ReleaseGallery({
 								)}
 								<h3>{card.title}</h3>
 								<p>
-									{details
+									{computers || details
 										? card.detail
 										: card.detail.split(/(?<=[.!?])\s+/)[0]}
 								</p>
-								{card.detail !== card.detail.split(/(?<=[.!?])\s+/)[0] && (
+								{computers ? (
 									<button
-										className="release-more"
+										className="release-setup"
 										type="button"
-										aria-expanded={details}
-										onClick={() => setDetails(!details)}
+										onClick={onOpenComputers}
 									>
-										{details ? "Less detail" : "More detail"}
+										Open Linked computers <ArrowRight size={14} aria-hidden />
 									</button>
+								) : (
+									card.detail !== card.detail.split(/(?<=[.!?])\s+/)[0] && (
+										<button
+											className="release-more"
+											type="button"
+											aria-expanded={details}
+											onClick={() => setDetails(!details)}
+										>
+											{details ? "Less detail" : "More detail"}
+										</button>
+									)
 								)}
 							</div>
 						</article>

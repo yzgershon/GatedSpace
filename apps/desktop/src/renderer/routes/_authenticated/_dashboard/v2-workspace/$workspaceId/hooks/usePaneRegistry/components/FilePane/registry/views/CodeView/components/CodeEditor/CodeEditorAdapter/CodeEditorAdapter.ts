@@ -117,15 +117,8 @@ export function createCodeMirrorAdapter(view: EditorView): CodeEditorAdapter {
 				.readText()
 				.then((text) => {
 					if (disposed) return;
-					const selection = view.state.selection.main;
-					view.dispatch({
-						changes: {
-							from: selection.from,
-							to: selection.to,
-							insert: text,
-						},
-						selection: EditorSelection.cursor(selection.from + text.length),
-					});
+					// Clipboard CRLF pairs occupy one position in the editor.
+					view.dispatch(view.state.replaceSelection(text));
 				})
 				.catch((error) => {
 					console.error("[CodeEditor] Failed to paste from clipboard:", error);

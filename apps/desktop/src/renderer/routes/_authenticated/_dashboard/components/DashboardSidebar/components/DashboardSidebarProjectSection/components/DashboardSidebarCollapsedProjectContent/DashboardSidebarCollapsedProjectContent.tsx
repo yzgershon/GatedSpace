@@ -1,6 +1,7 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@superset/ui/tooltip";
 import { cn } from "@superset/ui/utils";
 import { AnimatePresence, motion } from "framer-motion";
+import { Monitor, MonitorOff } from "lucide-react";
 import { type ComponentPropsWithoutRef, forwardRef } from "react";
 import { ProjectThumbnail } from "renderer/routes/_authenticated/components/ProjectThumbnail";
 import type { DashboardSidebarWorkspace } from "../../../../types";
@@ -8,6 +9,8 @@ import { DashboardSidebarWorkspaceItem } from "../../../DashboardSidebarWorkspac
 
 interface DashboardSidebarCollapsedProjectContentProps
 	extends ComponentPropsWithoutRef<"div"> {
+	computer?: string;
+	offline?: boolean;
 	projectName: string;
 	iconUrl: string | null;
 	isCollapsed: boolean;
@@ -24,6 +27,8 @@ export const DashboardSidebarCollapsedProjectContent = forwardRef<
 >(
 	(
 		{
+			computer,
+			offline,
 			projectName,
 			iconUrl,
 			isCollapsed,
@@ -47,17 +52,35 @@ export const DashboardSidebarCollapsedProjectContent = forwardRef<
 					<TooltipTrigger asChild>
 						<button
 							type="button"
+							aria-label={
+								computer
+									? [projectName, computer, offline ? "Offline" : null]
+											.filter(Boolean)
+											.join(" · ")
+									: projectName
+							}
 							onClick={onToggleCollapse}
 							className={cn(
 								"flex items-center justify-center size-8 rounded-md",
 								"hover:bg-muted/50 transition-colors",
 							)}
 						>
-							<ProjectThumbnail projectName={projectName} iconUrl={iconUrl} />
+							{computer ? (
+								offline ? (
+									<MonitorOff className="desktop-mark size-4" />
+								) : (
+									<Monitor className="desktop-mark size-4" />
+								)
+							) : (
+								<ProjectThumbnail projectName={projectName} iconUrl={iconUrl} />
+							)}
 						</button>
 					</TooltipTrigger>
 					<TooltipContent side="right" className="flex flex-col gap-0.5">
-						<span className="font-medium">{projectName}</span>
+						<span className="font-medium">
+							{projectName}
+							{computer && ` · ${computer}`}
+						</span>
 						<span className="text-xs text-muted-foreground">
 							{totalWorkspaceCount} workspace
 							{totalWorkspaceCount !== 1 ? "s" : ""}

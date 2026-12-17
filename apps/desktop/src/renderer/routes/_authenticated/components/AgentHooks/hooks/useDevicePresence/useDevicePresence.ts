@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { apiTrpcClient } from "renderer/lib/api-trpc-client";
 import { authClient } from "renderer/lib/auth-client";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { isLocalMode } from "renderer/lib/local-mode";
 
 /**
  * Registers this device once on startup so MCP can verify ownership.
@@ -14,7 +15,7 @@ export function useDevicePresence() {
 
 	useEffect(() => {
 		const orgId = session?.session?.activeOrganizationId;
-		if (!deviceInfo || !orgId) return;
+		if (isLocalMode() || !deviceInfo || !orgId) return;
 		if (registeredScopeRef.current === orgId) return;
 		registeredScopeRef.current = orgId;
 

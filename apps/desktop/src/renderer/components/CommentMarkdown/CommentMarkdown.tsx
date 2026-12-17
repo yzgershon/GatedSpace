@@ -13,10 +13,12 @@ import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
 import { SafeImage } from "renderer/components/MarkdownRenderer/components";
 import { MarkdownLink } from "renderer/components/MarkdownRenderer/components/MarkdownLink";
+import { SessionImage } from "renderer/components/MarkdownRenderer/components/SafeImage/SessionImage";
 import {
 	fileLinkSchema,
 	markdownUrlTransform,
 	rehypeLocalFileLinks,
+	rehypeSessionImages,
 } from "renderer/components/MarkdownRenderer/file-links";
 import { CommentCodeBlock } from "./components/CommentCodeBlock";
 
@@ -92,6 +94,7 @@ const baseComponents = {
 } satisfies ReactMarkdownComponents;
 
 interface CommentMarkdownProps {
+	sessionImages?: boolean;
 	body: string;
 	/** Per-surface overrides merged on top of the base map (e.g. CommentPane's CopyableTable). */
 	components?: ReactMarkdownComponents;
@@ -102,17 +105,26 @@ interface CommentMarkdownProps {
  * by the wrapper-class CSS at each call site (`.diff-comment-body`,
  * `.comment-pane-markdown`); this only dictates *what* renders.
  */
-export function CommentMarkdown({ body, components }: CommentMarkdownProps) {
+export function CommentMarkdown({
+	body,
+	components,
+	sessionImages,
+}: CommentMarkdownProps) {
 	return (
 		<ReactMarkdown
 			remarkPlugins={[remarkGfm]}
 			rehypePlugins={[
+				[rehypeSessionImages, { enabled: sessionImages }],
 				rehypeRaw,
 				rehypeLocalFileLinks,
 				[rehypeSanitize, fileLinkSchema],
 			]}
 			urlTransform={markdownUrlTransform}
-			components={{ ...baseComponents, ...(components ?? {}) }}
+			components={{
+				...baseComponents,
+				...(sessionImages ? { img: SessionImage } : {}),
+				...(components ?? {}),
+			}}
 		>
 			{body}
 		</ReactMarkdown>

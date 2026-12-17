@@ -6,7 +6,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@superset/ui/dialog";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 import {
 	LuArrowLeft,
@@ -16,6 +16,7 @@ import {
 } from "react-icons/lu";
 import { AgentSetup } from "renderer/components/AgentSetup/AgentSetup";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { useDeviceLinks } from "renderer/lib/linked-devices/store";
 import { useFolderFirstImport } from "renderer/routes/_authenticated/_dashboard/components/AddRepositoryModals/hooks/useFolderFirstImport";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
@@ -29,6 +30,8 @@ const stepNames = ["account", "agents", "workspace", "launch"];
 
 export function FirstRunSetup({ children }: { children: ReactNode }) {
 	const setup = useFirstRun((s) => s);
+	const { workspaceId } = useParams({ strict: false });
+	const paired = useDeviceLinks((s) => !!s.desktop || !!s.client);
 	const { workspaces, isReady, localWorkspacesLoaded } = useHostWorkspaces();
 	const { activeHostUrl, hostServiceSettled } = useLocalHostService();
 	const navigate = useNavigate();
@@ -91,6 +94,9 @@ export function FirstRunSetup({ children }: { children: ReactNode }) {
 		agents.data?.[setup.agent] && agents.data.accounts[setup.agent].signedIn;
 	if (setup.step === "complete") return children;
 	if (setup.step === "detect") return null;
+	// A paired laptop can work without local agents. Keep the setup reminder
+	// off the send button on either PC. Setup is still available in Account.
+	if (!setup.open && paired && workspaceId) return null;
 	if (!setup.open)
 		return (
 			<Button

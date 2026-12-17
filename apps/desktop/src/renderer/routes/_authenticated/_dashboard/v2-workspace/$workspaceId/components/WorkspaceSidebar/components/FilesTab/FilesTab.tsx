@@ -30,6 +30,7 @@ import {
 import { useFallthroughIcons } from "renderer/lib/fileIcons";
 import { createPierreTreeStyle } from "renderer/lib/pierreTree";
 import { useOpenInExternalEditor } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/hooks/useOpenInExternalEditor";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import { PierreRowContextMenu } from "../PierreRowContextMenu";
 import { FileMenuItems } from "./components/FileMenuItems";
 import { FilesTabDropOverlay } from "./components/FilesTabDropOverlay";
@@ -77,9 +78,10 @@ export function FilesTab({
 	// data from React Query (the parent route resolves it first). staleTime
 	// is set high enough that intra-session switches to a previously-visited
 	// workspace render instantly without a refetch.
+	const { hostReady } = useWorkspace();
 	const workspaceQuery = workspaceTrpc.workspace.get.useQuery(
 		{ id: workspaceId },
-		{ staleTime: 30_000 },
+		{ staleTime: 30_000, enabled: hostReady },
 	);
 	const rootPath = workspaceQuery.data?.worktreePath ?? "";
 

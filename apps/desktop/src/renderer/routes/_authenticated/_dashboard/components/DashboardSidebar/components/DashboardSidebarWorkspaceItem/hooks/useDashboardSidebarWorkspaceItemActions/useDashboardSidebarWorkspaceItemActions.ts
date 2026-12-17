@@ -8,6 +8,8 @@ import {
 import { useCopyToClipboard } from "renderer/hooks/useCopyToClipboard";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
 import { showHostServiceUnavailableToast } from "renderer/lib/host-service-unavailable";
+import { connectedDesktop } from "renderer/lib/linked-devices/rename";
+import { useDeviceLinks } from "renderer/lib/linked-devices/store";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useDashboardSidebarSectionRename } from "renderer/routes/_authenticated/_dashboard/components/DashboardSidebar/components/DashboardSidebarSectionRenameContext";
 import { useDashboardSidebarState } from "renderer/routes/_authenticated/hooks/useDashboardSidebarState";
@@ -17,6 +19,7 @@ import { useRemoveFromSidebarIntent } from "renderer/stores/remove-workspace-fro
 import { useV2NotificationStore } from "renderer/stores/v2-notifications";
 
 interface UseDashboardSidebarWorkspaceItemActionsOptions {
+	linkedHostId?: string;
 	workspaceId: string;
 	projectId: string;
 	workspaceName: string;
@@ -25,6 +28,7 @@ interface UseDashboardSidebarWorkspaceItemActionsOptions {
 }
 
 export function useDashboardSidebarWorkspaceItemActions({
+	linkedHostId,
 	workspaceId,
 	projectId,
 	workspaceName,
@@ -106,15 +110,18 @@ export function useDashboardSidebarWorkspaceItemActions({
 	};
 
 	const resolveWorktreePath = async (): Promise<string | null> => {
-		if (!activeHostUrl) {
+		const url = linkedHostId
+			? connectedDesktop(useDeviceLinks.getState(), linkedHostId)
+			: activeHostUrl;
+		if (!url) {
 			showHostServiceUnavailableToast(hostService, {
 				action: "resolve the workspace path",
 			});
 			return null;
 		}
-		const workspace = await getHostServiceClientByUrl(
-			activeHostUrl,
-		).workspace.get.query({ id: workspaceId });
+		const workspace = await getHostServiceClientByUrl(url).workspace.get.query({
+			id: workspaceId,
+		});
 		if (!workspace?.worktreePath) {
 			toast.error("Workspace path is not available");
 			return null;

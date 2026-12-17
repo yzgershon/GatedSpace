@@ -147,7 +147,9 @@ export function TopBar() {
 							 * in the corner while being the least used.
 							 */
 							<ZoomStable enabled={isMac} className="flex items-center gap-1.5">
-								<AppBrandMark />
+								<div className="topbar-wordmark contents">
+									<AppBrandMark />
+								</div>
 								<SidebarToggle />
 								{isV2WorkspaceRoute && v2WorkspaceId && (
 									<button
@@ -185,16 +187,29 @@ export function TopBar() {
 			{/* Equal measured wings keep the rail centered in the entire window. */}
 			<div className="topbar-tabs">
 				{isV2WorkspaceRoute && (
-					<div
-						id="workspace-topbar-tabs-slot"
-						className="no-drag flex min-w-0 items-center"
-					/>
+					<>
+						<div
+							id="workspace-topbar-host-slot"
+							className="topbar-linked-slot"
+						/>
+						<div
+							id="workspace-topbar-tabs-slot"
+							className="no-drag flex min-w-0 items-center"
+						/>
+						<div
+							id="workspace-topbar-sessions-slot"
+							className="topbar-linked-slot"
+						/>
+					</>
 				)}
 			</div>
 
 			<div className="topbar-actions flex items-center gap-3 h-full pr-4">
 				{!isOnline && (
-					<div className="no-drag flex items-center gap-1.5 text-xs text-muted-foreground bg-muted px-2 py-1 rounded">
+					<div
+						title="Offline"
+						className="topbar-offline no-drag flex items-center gap-1.5 text-xs text-muted-foreground bg-muted px-2 py-1 rounded"
+					>
 						<HiOutlineWifi className="size-3.5" />
 						<span>Offline</span>
 					</div>

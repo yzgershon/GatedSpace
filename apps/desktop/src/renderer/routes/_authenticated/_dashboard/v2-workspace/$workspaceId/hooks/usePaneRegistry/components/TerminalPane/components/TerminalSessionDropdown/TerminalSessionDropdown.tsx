@@ -22,6 +22,7 @@ import type {
 	PaneViewerData,
 	TerminalPaneData,
 } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/types";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
 import { TerminalSessionTitle } from "../TerminalSessionTitle";
 import {
@@ -285,11 +286,15 @@ export function TerminalSessionDropdown({
 	// Elevation is Windows-only, and the entry is hidden rather than disabled
 	// elsewhere: on macOS and Linux `sudo` in this very pane is the answer, so a
 	// greyed-out menu item would be advertising a missing feature that isn't.
+	const { isLocal } = useWorkspace();
 	const { data: supportsElevation } =
-		electronTrpc.system.supportsElevatedTerminal.useQuery();
-	const workspaceQuery = workspaceTrpc.workspace.get.useQuery({
-		id: workspaceId,
-	});
+		electronTrpc.system.supportsElevatedTerminal.useQuery(undefined, {
+			enabled: isLocal,
+		});
+	const workspaceQuery = workspaceTrpc.workspace.get.useQuery(
+		{ id: workspaceId },
+		{ enabled: isLocal },
+	);
 	const openElevatedTerminal =
 		electronTrpc.system.openElevatedTerminal.useMutation({
 			onSuccess: (result) => {
@@ -413,7 +418,7 @@ export function TerminalSessionDropdown({
 						</div>
 					)}
 				</div>
-				{supportsElevation ? (
+				{isLocal && supportsElevation ? (
 					<>
 						<DropdownMenuSeparator />
 						<DropdownMenuItem

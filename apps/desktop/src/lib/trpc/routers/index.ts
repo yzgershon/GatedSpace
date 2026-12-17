@@ -25,6 +25,7 @@ import { createFlowDictationRouter } from "./flow-dictation";
 import { createGeminiSessionRouter } from "./gemini-session";
 import { createHostServiceCoordinatorRouter } from "./host-service-coordinator";
 import { createKeyboardLayoutRouter } from "./keyboardLayout";
+import { createLinkedDevicesRouter } from "./linked-devices";
 import { createMenuRouter } from "./menu";
 import { createMigrationRouter } from "./migration";
 import { createMobileBridgeRouter } from "./mobile-bridge";
@@ -56,6 +57,7 @@ export const createAppRouter = (getWindow: () => BrowserWindow | null) => {
 		codexSession: createCodexSessionRouter(),
 		geminiSession: createGeminiSessionRouter(),
 		ollama: createOllamaRouter(),
+		linkedDevices: createLinkedDevicesRouter(),
 		sessionQueue: createSessionQueueRouter(),
 		flowDictation: createFlowDictationRouter(),
 		sessionNames: createSessionNamesRouter(),

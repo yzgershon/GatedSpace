@@ -4,6 +4,7 @@ import ReactMarkdown from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import remarkGfm from "remark-gfm";
+import { SessionImage } from "renderer/components/MarkdownRenderer/components/SafeImage/SessionImage";
 import { useMarkdownStyle } from "renderer/stores";
 import { SelectionContextMenu } from "./components";
 import { MarkdownLink } from "./components/MarkdownLink";
@@ -11,6 +12,7 @@ import {
 	fileLinkSchema,
 	markdownUrlTransform,
 	rehypeLocalFileLinks,
+	rehypeSessionImages,
 } from "./file-links";
 import { remarkHardBreaks } from "./remark-hard-breaks";
 import { defaultConfig } from "./styles/default/config";
@@ -22,6 +24,7 @@ const styleConfigs = {
 } as const;
 
 interface MarkdownRendererProps {
+	sessionImages?: boolean;
 	content: string;
 	style?: keyof typeof styleConfigs;
 	className?: string;
@@ -38,6 +41,7 @@ interface MarkdownRendererProps {
 export function MarkdownRenderer({
 	content,
 	style: styleProp,
+	sessionImages,
 	className,
 	breaks,
 }: MarkdownRendererProps) {
@@ -60,12 +64,17 @@ export function MarkdownRenderer({
 					<ReactMarkdown
 						remarkPlugins={remarkPlugins}
 						rehypePlugins={[
+							[rehypeSessionImages, { enabled: sessionImages }],
 							rehypeRaw,
 							rehypeLocalFileLinks,
 							[rehypeSanitize, fileLinkSchema],
 						]}
 						urlTransform={markdownUrlTransform}
-						components={{ ...config.components, a: MarkdownLink }}
+						components={{
+							...config.components,
+							a: MarkdownLink,
+							...(sessionImages ? { img: SessionImage } : {}),
+						}}
 					>
 						{content}
 					</ReactMarkdown>

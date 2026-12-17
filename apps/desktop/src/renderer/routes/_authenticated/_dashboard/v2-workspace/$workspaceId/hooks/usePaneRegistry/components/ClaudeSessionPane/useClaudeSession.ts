@@ -16,6 +16,7 @@ import type { UserImagePayload } from "shared/claude-session/events";
 import type { EffortLevel, SessionMode } from "./SessionComposer";
 import { isRestoringTranscript } from "./session-restore";
 import {
+	detachLinkedClaude,
 	ensureSession,
 	getSessionSnapshot,
 	interruptSession,
@@ -30,6 +31,7 @@ import {
 interface UseClaudeSessionOptions {
 	/** Stable key for this session (the pane id). */
 	paneKey: string;
+	linkedLaunch?: boolean;
 	/** Which workspace owns this pane, so status dots can be attributed. */
 	workspaceId: string;
 	/** Working directory — the workspace / worktree path. */
@@ -48,6 +50,7 @@ interface UseClaudeSessionOptions {
 }
 
 export function useClaudeSession({
+	linkedLaunch,
 	paneKey,
 	workspaceId,
 	cwd,
@@ -69,12 +72,14 @@ export function useClaudeSession({
 	// unattributable to any workspace.
 	useEffect(() => {
 		registerSessionWorkspace(paneKey, workspaceId);
+		return () => detachLinkedClaude(paneKey);
 	}, [paneKey, workspaceId]);
 
 	// Idempotent: the first mount subscribes and spawns, later mounts re-attach
 	// to the session that's already running.
 	useEffect(() => {
 		ensureSession(paneKey, {
+			linkedLaunch,
 			workspaceId,
 			cwd,
 			model,
@@ -86,6 +91,7 @@ export function useClaudeSession({
 			env,
 		});
 	}, [
+		linkedLaunch,
 		paneKey,
 		workspaceId,
 		cwd,

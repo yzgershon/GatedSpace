@@ -21,14 +21,15 @@ export function useOpenInExternalEditor(workspaceId: string) {
 	// can't look this up on its own (v2 projects aren't in the v1 localDb).
 	const { app: v2PreferredApp } = useV2ProjectDefaultApp(projectId);
 
-	const workspaceQuery = workspaceTrpc.workspace.get.useQuery({
-		id: workspaceId,
-	});
+	const workspaceQuery = workspaceTrpc.workspace.get.useQuery(
+		{ id: workspaceId },
+		{ enabled: !!workspaceRow && workspaceRow.hostId === machineId },
+	);
 	const worktreePath = workspaceQuery.data?.worktreePath ?? undefined;
 
 	return useCallback(
 		(path: string, opts?: OpenInExternalEditorOptions) => {
-			if (workspaceRow?.hostId !== machineId) {
+			if (!workspaceRow || workspaceRow.hostId !== machineId) {
 				toast.error("Can't open remote workspace paths in an external editor");
 				return;
 			}

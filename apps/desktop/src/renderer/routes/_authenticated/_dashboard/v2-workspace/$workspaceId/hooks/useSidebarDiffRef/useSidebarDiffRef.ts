@@ -2,10 +2,12 @@ import { workspaceTrpc } from "@superset/workspace-client";
 import { eq } from "@tanstack/db";
 import { useLiveQuery } from "@tanstack/react-db";
 import { useMemo } from "react";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
 import type { DiffRef } from "../useChangeset/types";
 
 export function useSidebarDiffRef(workspaceId: string): DiffRef {
+	const { hostReady } = useWorkspace();
 	const collections = useCollections();
 	const { data: rows = [] } = useLiveQuery(
 		(query) =>
@@ -19,7 +21,7 @@ export function useSidebarDiffRef(workspaceId: string): DiffRef {
 
 	const baseBranchQuery = workspaceTrpc.git.getBaseBranch.useQuery(
 		{ workspaceId },
-		{ staleTime: Number.POSITIVE_INFINITY },
+		{ staleTime: Number.POSITIVE_INFINITY, enabled: hostReady },
 	);
 	const baseBranch = baseBranchQuery.data?.baseBranch ?? null;
 

@@ -40,7 +40,7 @@ export function SortableWorkspaceItem({
 				opacity: isDragging ? 0.5 : undefined,
 				borderLeft: accentColor ? `2px solid ${accentColor}` : undefined,
 			}}
-			{...attributes}
+			{...(disabled ? {} : attributes)}
 			{...listeners}
 		>
 			<DashboardSidebarWorkspaceItem

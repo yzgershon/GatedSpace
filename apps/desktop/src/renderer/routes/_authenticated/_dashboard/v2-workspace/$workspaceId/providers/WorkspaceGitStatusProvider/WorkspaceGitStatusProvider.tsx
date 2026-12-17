@@ -1,6 +1,7 @@
 import type { WorkspaceStore } from "@superset/panes";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { useGitStatus } from "renderer/hooks/host-service/useGitStatus";
+import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import type { StoreApi } from "zustand/vanilla";
 import type { PaneViewerData } from "../../types";
 
@@ -24,7 +25,11 @@ export function WorkspaceGitStatusProvider({
 	workspaceId,
 }: WorkspaceGitStatusProviderProps) {
 	const hasDiffPane = useHasDiffPane(store);
-	const gitStatus = useGitStatus(workspaceId, sidebarOpen || hasDiffPane);
+	const { hostReady } = useWorkspace();
+	const gitStatus = useGitStatus(
+		workspaceId,
+		hostReady && (sidebarOpen || hasDiffPane),
+	);
 
 	return (
 		<WorkspaceGitStatusContext.Provider value={gitStatus}>

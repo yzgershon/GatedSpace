@@ -10,13 +10,16 @@ import {
 	localFilePath,
 	markdownUrlTransform,
 	rehypeLocalFileLinks,
+	rehypeSessionImages,
+	workspaceImagePath,
 } from "./file-links";
 
-const render = (content: string) =>
+const render = (content: string, sessionImages = false) =>
 	renderToStaticMarkup(
 		<ReactMarkdown
 			remarkPlugins={[remarkGfm]}
 			rehypePlugins={[
+				[rehypeSessionImages, { enabled: sessionImages }],
 				rehypeRaw,
 				rehypeLocalFileLinks,
 				[rehypeSanitize, fileLinkSchema],
@@ -75,4 +78,42 @@ describe("assistant file links through the real Markdown sanitizer", () => {
 			'src="file:',
 		);
 	});
+});
+
+test("only agent Markdown turns a local screenshot into an inert workspace image reference", () => {
+	for (const source of [
+		"C:/Dev/my%20preview.png",
+		"/C:/Dev/my%20preview.png",
+		"file:///C:/Dev/my%20preview.png",
+		"C:\\Dev\\my%20preview.png",
+		"C:/Dev/my preview.png",
+		"./shot.webp",
+	]) {
+		const text = `![View](<${source}>)`;
+		const html = render(text, true);
+		const src = html.match(/src="([^"]+)"/)?.[1];
+		expect(workspaceImagePath(src)).toBe(
+			source.startsWith(".") ? source : "C:/Dev/my preview.png",
+		);
+		expect(render(text)).not.toContain("#workspace-image/");
+		expect(html).not.toContain("file:");
+	}
+	for (const source of [
+		"file://server/share/x.png",
+		"//server/share/x.png",
+		"javascript:bad.png",
+		"data:text/html,x.png",
+		"x.svg",
+		"http://example.com/x.png",
+	]) {
+		expect(render(`![View](${source})`, true)).not.toContain(
+			"#workspace-image/",
+		);
+	}
+	expect(render('<img src="C:/Dev/a.png">', true)).not.toContain(
+		"#workspace-image/",
+	);
+	expect(render("![Site](https://example.com/a.png)", true)).toContain(
+		'src="https://example.com/a.png"',
+	);
 });

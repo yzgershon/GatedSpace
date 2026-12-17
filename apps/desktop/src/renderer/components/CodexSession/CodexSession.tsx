@@ -13,6 +13,7 @@ import {
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { isCodexModelError } from "shared/codex-session/controls";
 import type { CodexTurnReview } from "shared/codex-session/review";
+import { linkedPane } from "shared/linked-devices";
 import { CodexAccount } from "./components/CodexAccount/CodexAccount";
 import { CodexComposer } from "./components/CodexComposer/CodexComposer";
 import { CodexTranscript } from "./components/CodexTranscript/CodexTranscript";
@@ -66,26 +67,27 @@ export function CodexSession(props: CodexSessionProps) {
 				},
 			},
 		);
-		void electronTrpcClient.codexSession.start
-			.mutate({
-				key: paneId,
-				cwd,
-				model: preferences.model || model,
-				effort: preferences.effort,
-				resumeSessionId,
-				forkSession,
-				workspaceId,
-			})
-			.then((next) => {
-				if (!disposed) {
-					publishCodexSession(next);
-					setError(null);
-					void models.refetch();
-				}
-			})
-			.catch((e: Error) => {
-				if (!disposed) setError(e.message);
-			});
+		if (!linkedPane(paneId))
+			void electronTrpcClient.codexSession.start
+				.mutate({
+					key: paneId,
+					cwd,
+					model: preferences.model || model,
+					effort: preferences.effort,
+					resumeSessionId,
+					forkSession,
+					workspaceId,
+				})
+				.then((next) => {
+					if (!disposed) {
+						publishCodexSession(next);
+						setError(null);
+						void models.refetch();
+					}
+				})
+				.catch((e: Error) => {
+					if (!disposed) setError(e.message);
+				});
 		return () => {
 			disposed = true;
 			subscription.unsubscribe();
@@ -146,14 +148,16 @@ export function CodexSession(props: CodexSessionProps) {
 					) : (
 						<>
 							<span>{error || state?.error}</span>
-							<AgentSetup
-								agent="codex"
-								compact
-								onReady={() => {
-									setError(null);
-									setRetry((n) => n + 1);
-								}}
-							/>
+							{!linkedPane(paneId) && (
+								<AgentSetup
+									agent="codex"
+									compact
+									onReady={() => {
+										setError(null);
+										setRetry((n) => n + 1);
+									}}
+								/>
+							)}
 						</>
 					)}
 					{state?.status === "error" && (

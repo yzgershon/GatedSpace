@@ -15,6 +15,7 @@
  * Consumed via `useSyncExternalStore` — `getSnapshot` returns a stable object
  * identity that only changes when something actually changed.
  */
+import { useDeviceLinks } from "renderer/lib/linked-devices/store";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import {
 	clearSessionActivity,
@@ -37,6 +38,11 @@ import {
 	type SessionTimeline,
 	settled,
 } from "shared/claude-session/timeline";
+import {
+	historyBeforeLive,
+	type LinkedClaudeReplay,
+} from "shared/linked-claude";
+import { linkedPane } from "shared/linked-devices";
 import { claudeProgress } from "shared/session-progress";
 import {
 	EFFORT_LABELS,
@@ -75,6 +81,7 @@ export interface SessionSnapshot {
 
 export interface SessionStartOptions {
 	workspaceId?: string;
+	linkedLaunch?: boolean;
 	cwd: string;
 	model?: string;
 	configDir?: string;
@@ -199,7 +206,7 @@ export function ensureSession(key: string, opts: SessionStartOptions): void {
 	 * global account while the header still named the swapped one. Re-reading
 	 * the pin on every call is what makes the swap stick.
 	 */
-	const pinned = getPinnedAccount(key);
+	const pinned = linkedPane(key) ? undefined : getPinnedAccount(key);
 	entry.options = pinned ? { ...opts, configDir: pinned.configDir } : opts;
 	if (entry.modelOverride)
 		entry.options = { ...entry.options, model: entry.modelOverride };
@@ -216,6 +223,70 @@ export function ensureSession(key: string, opts: SessionStartOptions): void {
 	}
 	if (entry.subscription || entry.starting) return;
 	entry.starting = true;
+	if (linkedPane(key)) {
+		entry.started = true;
+		setRestore(key, "loading");
+		attach(key, opts);
+		return;
+	}
+	if (opts.linkedLaunch || useDeviceLinks.getState().hosting) {
+		setRestore(key, "loading");
+		// A laptop can open the desktop process before this renderer ever
+		// mounts the tab. Attaching must not send an /effort command, restart
+		// the session, or display this renderer's default permissions.
+		void electronTrpcClient.claudeSession.attachment
+			.query({ key })
+			.then(async (owner) => {
+				if (entries.get(key) !== entry) return;
+				if (!owner) {
+					if (opts.linkedLaunch) update(key, (s) => ({ ...s, mode: "manual" }));
+					startLocal(key, opts);
+					return;
+				}
+				entry.started = true;
+				const sessionId = owner.sessionId ?? opts.resumeSessionId;
+				if (owner.configDir && entry.options)
+					entry.options = { ...entry.options, configDir: owner.configDir };
+				update(key, (s) => ({
+					...s,
+					mode: owner.mode ?? "manual",
+					accountConfigDir: owner.configDir ?? null,
+				}));
+				const [past, cost] = sessionId
+					? await Promise.all([
+							electronTrpcClient.claudeSession.history
+								.query({ sessionId })
+								.catch(() => []),
+							electronTrpcClient.claudeSession.cost
+								.query({ sessionId })
+								.catch(() => ({ costUsd: 0 })),
+						])
+					: [[], { costUsd: 0 }];
+				if (entries.get(key) === entry)
+					attach(key, opts, { past, costUsd: cost.costUsd });
+			})
+			.catch(() => {
+				if (entries.get(key) !== entry) return;
+				update(key, (s) => ({
+					...s,
+					restore: "done",
+					mode: "manual",
+					timeline: applyEvent(s.timeline, {
+						type: "local_notice",
+						id: crypto.randomUUID(),
+						text: "Couldn’t attach to the desktop session. Reopen the tab to try again.",
+						fatal: true,
+					}),
+				}));
+			});
+		return;
+	}
+	startLocal(key, opts);
+}
+
+function startLocal(key: string, opts: SessionStartOptions) {
+	const entry = entries.get(key);
+	if (!entry) return;
 
 	// Resuming across an app restart: main's replay buffer is gone, so paint the
 	// stored transcript first and only then attach. Awaiting before subscribing
@@ -232,6 +303,7 @@ export function ensureSession(key: string, opts: SessionStartOptions): void {
 			electronTrpcClient.claudeSession.cost.query({ sessionId }),
 		])
 			.then(([historyResult, costResult]) => {
+				if (entries.get(key) !== entry) return;
 				const events: ClaudeStreamEvent[] =
 					historyResult.status === "fulfilled" ? historyResult.value : [];
 				const storedCost =
@@ -255,6 +327,7 @@ export function ensureSession(key: string, opts: SessionStartOptions): void {
 				});
 			})
 			.finally(() => {
+				if (entries.get(key) !== entry) return;
 				// Before attach, not after: attach spawns the process, and the pane
 				// should stop showing a skeleton the moment the stored transcript is
 				// on screen rather than waiting on the CLI to say hello.
@@ -298,14 +371,44 @@ function recordSpawnedAccount(
 }
 
 /** Subscribe to the live stream, then spawn. Never call before history loads. */
-function attach(key: string, opts: SessionStartOptions): void {
+function attach(
+	key: string,
+	opts: SessionStartOptions,
+	adoption?: Pick<LinkedClaudeReplay, "past" | "costUsd">,
+): void {
 	const entry = getOrCreateEntry(key);
 	if (entry.subscription) return;
 
 	entry.subscription = electronTrpcClient.claudeSession.stream.subscribe(
-		{ key },
+		{ key, ...(adoption ? { adopt: true } : {}) },
 		{
-			onData: (event: ClaudeStreamEvent) => {
+			onData: (event: ClaudeStreamEvent | LinkedClaudeReplay) => {
+				if (event.type === "linked_replay") {
+					const archive = adoption
+						? historyBeforeLive(adoption.past, event.live)
+						: event.past;
+					const past = settled(archive.reduce(applyEvent, emptyTimeline()));
+					const cost = adoption?.costUsd ?? event.costUsd;
+					adoption = undefined;
+					const timeline = event.live.reduce(applyEvent, past);
+					update(key, (snapshot) => ({
+						...snapshot,
+						restore: "done",
+						mode: event.mode ?? "manual",
+						effort:
+							event.effort && Object.hasOwn(EFFORT_LABELS, event.effort)
+								? (event.effort as EffortLevel)
+								: CLI_DEFAULT_EFFORT,
+						fast:
+							event.live.map(reportedClaudeSpeed).findLast((v) => v != null) ??
+							false,
+						timeline: {
+							...timeline,
+							costUsd: Math.max(timeline.costUsd ?? 0, cost),
+						},
+					}));
+					return;
+				}
 				update(key, (snapshot) => {
 					const timeline = applyEvent(snapshot.timeline, event);
 					const fast = reportedClaudeSpeed(event) ?? snapshot.fast;
@@ -314,7 +417,11 @@ function attach(key: string, opts: SessionStartOptions): void {
 						: { ...snapshot, timeline, fast };
 				});
 				// The session is only ready for slash commands once it says hello.
-				if (event.type === "system" && event.subtype === "init") {
+				if (
+					!linkedPane(key) &&
+					event.type === "system" &&
+					event.subtype === "init"
+				) {
 					flushPendingEffort(key);
 				}
 			},
@@ -475,6 +582,7 @@ export function interruptSession(key: string): void {
  * doesn't duplicate. Before the session is up it's just a spawn-time choice.
  */
 export function setSessionMode(key: string, mode: SessionMode): void {
+	if (linkedPane(key)) return;
 	const entry = getOrCreateEntry(key);
 	if (entry.snapshot.mode === mode) return;
 	update(key, (snapshot) => ({ ...snapshot, mode }));
@@ -542,6 +650,7 @@ export function getSessionAccount(key: string): PinnedAccount | null {
  * enough — the pending spawn reads it.
  */
 export function swapSessionAccount(key: string, account: PinnedAccount): void {
+	if (linkedPane(key)) return;
 	const entry = getOrCreateEntry(key);
 	const current = getPinnedAccount(key);
 	if (current?.configDir === account.configDir) return;
@@ -689,6 +798,7 @@ export function setSessionEffort(key: string, effort: EffortLevel): void {
  * the only way out is closing the tab.
  */
 export function restartSession(key: string): void {
+	if (linkedPane(key)) return;
 	const entry = entries.get(key);
 	const options = entry?.options;
 	if (!entry || !options) return;
@@ -744,7 +854,16 @@ export function disposeSession(key: string): void {
 	if (!entry) return;
 	entry.subscription?.unsubscribe();
 	entries.delete(key);
-	void electronTrpcClient.claudeSession.stop.mutate({ key });
+	if (!linkedPane(key))
+		void electronTrpcClient.claudeSession.stop.mutate({ key });
+}
+
+export function detachLinkedClaude(key: string) {
+	const entry = entries.get(key);
+	if (!entry || !linkedPane(key)) return;
+	entry.subscription?.unsubscribe();
+	entry.subscription = null;
+	entry.starting = false;
 }
 
 /** Called only after the CLI acknowledges a /model command. */

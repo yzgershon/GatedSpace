@@ -63,6 +63,54 @@ export function rehypeLocalFileLinks() {
 	};
 }
 
+// React Markdown treats drive letters as protocols. In agent messages only,
+// carry the path as an inert fragment through the sanitizer. Never emit a file URL.
+const previewPrefix = "#workspace-image/";
+export function workspaceImagePath(src?: string): string | null {
+	if (!src?.startsWith(previewPrefix)) return null;
+	try {
+		return decodeURIComponent(src.slice(previewPrefix.length)) || null;
+	} catch {
+		return null;
+	}
+}
+export function rehypeSessionImages({ enabled }: { enabled?: boolean }) {
+	return (tree: TreeNode) => {
+		if (!enabled) return;
+		const visit = (node: TreeNode) => {
+			const src = node.properties?.src;
+			if (
+				node.tagName === "img" &&
+				typeof src === "string" &&
+				node.properties
+			) {
+				let path: string;
+				try {
+					path = decodeURIComponent(src).replaceAll("\\", "/");
+				} catch {
+					return;
+				}
+				if (/^file:/i.test(path)) {
+					const local = localFilePath(src);
+					if (!local) return;
+					path = local;
+				}
+				if (/^\/[a-z]:\//i.test(path)) path = path.slice(1);
+				if (
+					!/\.(?:png|jpe?g|gif|webp)$/i.test(path) ||
+					path.startsWith("//") ||
+					path.startsWith("#") ||
+					path.replace(/^[a-z]:\//i, "").includes(":")
+				)
+					return;
+				node.properties.src = previewPrefix + encodeURIComponent(path);
+			}
+			for (const child of node.children ?? []) visit(child);
+		};
+		visit(tree);
+	};
+}
+
 export const fileLinkSchema = {
 	...defaultSchema,
 	protocols: {

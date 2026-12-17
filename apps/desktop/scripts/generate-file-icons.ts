@@ -1,5 +1,5 @@
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { generateManifest } from "material-icon-theme";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -93,7 +93,13 @@ function run() {
 	// Copy only referenced SVGs
 	let copied = 0;
 	for (const iconName of referencedIcons) {
-		const srcPath = resolve(ICONS_SRC, `${iconName}.svg`);
+		// Material's aliases sometimes use a .clone.svg asset. Keep the stable
+		// manifest key as our filename so a remote tree needs no extra lookups.
+		const asset = manifest.iconDefinitions?.[iconName]?.iconPath;
+		const srcPath = resolve(
+			ICONS_SRC,
+			asset ? basename(asset) : `${iconName}.svg`,
+		);
 		const destPath = resolve(OUT_DIR, `${iconName}.svg`);
 		if (existsSync(srcPath)) {
 			cpSync(srcPath, destPath);

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RenameBranchDialog } from "renderer/components/WorkspaceSidebar/WorkspaceListItem/components";
 import { useV2WorkspaceNotificationStatus } from "renderer/hooks/host-service/useV2NotificationStatus";
 import { useSkinTokens } from "renderer/hooks/useSkinTokens";
+import { useDesktopSessionMenu } from "renderer/lib/linked-devices/launch";
+import { requestWorkspaceRename } from "renderer/lib/linked-devices/rename-actions";
 import { useOptimisticCollectionActions } from "renderer/routes/_authenticated/hooks/useOptimisticCollectionActions";
 import { useDeletingWorkspaces } from "renderer/routes/_authenticated/providers/DeletingWorkspacesProvider";
 import { useWorkspaceRecency } from "renderer/stores/workspace-recency";
@@ -42,12 +44,14 @@ export function DashboardSidebarWorkspaceItem({
 		accentColor = null,
 		hostType,
 		hostIsOnline,
+		linkedComputer,
 		name,
 		branch,
 		pendingTransaction,
 		pullRequest,
 	} = workspace;
 	const isMainWorkspace = workspace.type === "main";
+	const canManageWorktree = !isMainWorkspace && !linkedComputer;
 	const workspaceStatus = useV2WorkspaceNotificationStatus(id);
 	const {
 		cancelRename,
@@ -72,6 +76,7 @@ export function DashboardSidebarWorkspaceItem({
 		submitRename,
 	} = useDashboardSidebarWorkspaceItemActions({
 		workspaceId: id,
+		linkedHostId: linkedComputer ? workspace.hostId : undefined,
 		projectId,
 		workspaceName: name,
 		branch,
@@ -83,6 +88,15 @@ export function DashboardSidebarWorkspaceItem({
 		navigateToWorkspace();
 	};
 
+	const rename = linkedComputer
+		? () => requestWorkspaceRename(workspace, name)
+		: canManageWorktree
+			? startRename
+			: undefined;
+	const openSessions = () => {
+		useDesktopSessionMenu.setState(id);
+		if (!isActive) handleClick();
+	};
 	const { v2Workspaces: v2WorkspaceActions } = useOptimisticCollectionActions();
 	const { sidebarSessions } = useSkinTokens();
 	const [renameBranchTarget, setRenameBranchTarget] = useState<string | null>(
@@ -145,6 +159,7 @@ export function DashboardSidebarWorkspaceItem({
 					/>
 				)}
 				<DashboardSidebarCollapsedWorkspaceButton
+					computer={linkedComputer}
 					hostType={hostType}
 					workspaceType={workspace.type}
 					hostIsOnline={hostIsOnline}
@@ -153,7 +168,13 @@ export function DashboardSidebarWorkspaceItem({
 					onClick={handleClick}
 					isCreatePending={isPending}
 					pullRequestState={pullRequest?.state ?? null}
-					aria-label={isPending ? `Creating workspace: ${name}` : undefined}
+					aria-label={
+						isPending
+							? `Creating workspace: ${name}`
+							: linkedComputer
+								? `${name} on ${linkedComputer}`
+								: name
+					}
 				/>
 			</div>
 		);
@@ -169,7 +190,7 @@ export function DashboardSidebarWorkspaceItem({
 							isInSection={isInSection}
 							isUnread={isUnread}
 							hasStatus={!!workspaceStatus}
-							isLocalWorkspace={hostType === "local-device"}
+							isLocalWorkspace={!linkedComputer && hostType === "local-device"}
 							isPinned={isMainWorkspace && hostType === "local-device"}
 							onCreateSection={handleCreateSection}
 							showDeleteHotkey={isActive}
@@ -180,9 +201,19 @@ export function DashboardSidebarWorkspaceItem({
 							onCopyPath={handleCopyPath}
 							onCopyBranchName={handleCopyBranchName}
 							onRemoveFromSidebar={handleRemoveFromSidebar}
-							onRename={isMainWorkspace ? undefined : startRename}
+							onRename={rename}
+							onDesktopSession={linkedComputer ? openSessions : undefined}
+							renameLabel={
+								linkedComputer
+									? isMainWorkspace
+										? "Rename project"
+										: "Rename workspace"
+									: undefined
+							}
 							onDelete={
-								isMainWorkspace ? undefined : () => setIsDeleteDialogOpen(true)
+								canManageWorktree
+									? () => setIsDeleteDialogOpen(true)
+									: undefined
 							}
 							onToggleUnread={handleToggleUnread}
 							onClearStatus={handleClearStatus}
@@ -192,7 +223,7 @@ export function DashboardSidebarWorkspaceItem({
 					)}
 				</div>
 
-				{!isPending && !isMainWorkspace && (
+				{!isPending && canManageWorktree && (
 					<DashboardSidebarDeleteDialog
 						workspaceId={id}
 						workspaceName={name || branch}
@@ -229,6 +260,10 @@ export function DashboardSidebarWorkspaceItem({
 			{compactProject ? (
 				<CompactWorkspaceHeader
 					project={compactProject}
+					computer={linkedComputer}
+					onDesktopSession={openSessions}
+					offline={hostIsOnline === false}
+					onRename={linkedComputer ? rename : undefined}
 					branch={branch || name}
 					active={isActive}
 					onOpen={handleClick}
@@ -236,6 +271,7 @@ export function DashboardSidebarWorkspaceItem({
 			) : (
 				<DashboardSidebarExpandedWorkspaceRow
 					workspace={workspace}
+					computer={linkedComputer}
 					isActive={isActive}
 					isRenaming={isRenaming}
 					renameValue={renameValue}
@@ -243,7 +279,7 @@ export function DashboardSidebarWorkspaceItem({
 					workspaceStatus={workspaceStatus}
 					isInSection={isInSection}
 					onClick={handleClick}
-					onDoubleClick={isPending || isMainWorkspace ? undefined : startRename}
+					onDoubleClick={isPending ? undefined : rename}
 					onRemoveFromSidebarClick={handleRemoveFromSidebar}
 					onCloseWorkspaceClick={() => setIsDeleteDialogOpen(true)}
 					onRenameValueChange={setRenameValue}
@@ -289,16 +325,24 @@ export function DashboardSidebarWorkspaceItem({
 						onMoveToSection={(targetSectionId) =>
 							moveWorkspaceToSection(id, projectId, targetSectionId)
 						}
-						isLocalWorkspace={hostType === "local-device"}
+						isLocalWorkspace={!linkedComputer && hostType === "local-device"}
 						isPinned={isMainWorkspace && hostType === "local-device"}
 						onOpenInFinder={handleOpenInFinder}
 						showDeleteHotkey={isActive}
 						onCopyPath={handleCopyPath}
 						onCopyBranchName={handleCopyBranchName}
 						onRemoveFromSidebar={handleRemoveFromSidebar}
-						onRename={isMainWorkspace ? undefined : startRename}
+						onRename={rename}
+						onDesktopSession={linkedComputer ? openSessions : undefined}
+						renameLabel={
+							linkedComputer
+								? isMainWorkspace
+									? "Rename project"
+									: "Rename workspace"
+								: undefined
+						}
 						onDelete={
-							isMainWorkspace ? undefined : () => setIsDeleteDialogOpen(true)
+							canManageWorktree ? () => setIsDeleteDialogOpen(true) : undefined
 						}
 						onToggleUnread={handleToggleUnread}
 						onClearStatus={handleClearStatus}
@@ -308,7 +352,7 @@ export function DashboardSidebarWorkspaceItem({
 				)}
 			</div>
 
-			{!isPending && !isMainWorkspace && (
+			{!isPending && canManageWorktree && (
 				<DashboardSidebarDeleteDialog
 					workspaceId={id}
 					workspaceName={name || branch}

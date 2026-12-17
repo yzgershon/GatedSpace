@@ -26,6 +26,7 @@ export function workspaceSessions(
 					(Object.keys(tab.panes).length === 1
 						? tab.titleOverride?.trim()
 						: undefined) ||
+					(pane.data as SessionPaneData | OllamaPaneData).linkedTitle?.trim() ||
 					(pane.kind === "ollama"
 						? (pane.data as OllamaPaneData).title
 						: undefined),

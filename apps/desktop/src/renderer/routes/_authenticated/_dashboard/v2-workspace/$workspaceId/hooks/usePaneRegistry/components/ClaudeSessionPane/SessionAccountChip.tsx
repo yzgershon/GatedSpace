@@ -25,6 +25,7 @@ import { LuUserRound } from "react-icons/lu";
 import { useClaudeAccounts } from "renderer/components/ClaudeAccountSwap";
 import { SessionAccountButton } from "renderer/components/SessionComposerControls/SessionAccountButton";
 import { requestAccountSwap } from "renderer/stores/claude-account-swap";
+import { linkedPane } from "shared/linked-devices";
 import { getSessionSnapshot, subscribeSession } from "./sessionStore";
 
 export function SessionAccountChip({
@@ -42,6 +43,7 @@ export function SessionAccountChip({
 	useEffect(() => {
 		if (configDir) void refresh();
 	}, [configDir, refresh]);
+	if (linkedPane(paneId)) return null;
 
 	/*
 	 * Matched on the config dir, not an id, because that is the only thing the

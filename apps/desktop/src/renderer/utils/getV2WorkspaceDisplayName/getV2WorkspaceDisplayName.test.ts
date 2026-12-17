@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { getV2WorkspaceDisplayName } from "./getV2WorkspaceDisplayName";
 
 describe("getV2WorkspaceDisplayName", () => {
-	it("always displays main workspaces as 'local'", () => {
+	it("displays the main checkout on this computer as 'local'", () => {
 		expect(
 			getV2WorkspaceDisplayName({
 				type: "main",
@@ -10,6 +10,20 @@ describe("getV2WorkspaceDisplayName", () => {
 				branch: "main",
 			}),
 		).toBe("local");
+	});
+
+	it("shows the paired computer for its main checkout and keeps named worktrees", () => {
+		const linked = {
+			linkedComputer: "Build PC",
+			name: "Review changes",
+			branch: "main",
+		};
+		expect(getV2WorkspaceDisplayName({ ...linked, type: "main" })).toBe(
+			"Build PC",
+		);
+		expect(getV2WorkspaceDisplayName({ ...linked, type: "worktree" })).toBe(
+			"Review changes",
+		);
 	});
 
 	it("uses the worktree workspace name when set", () => {

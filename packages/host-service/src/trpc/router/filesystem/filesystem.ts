@@ -21,6 +21,7 @@ import {
 	readExtraSearchRoots,
 	resolveTypedPath,
 } from "./search-roots";
+import { readWorkspaceImage } from "./workspace-image";
 
 function expandTildeAbsolute(input: string): string {
 	const trimmed = input.trim();
@@ -213,6 +214,17 @@ export const filesystemRouter = router({
 			const { workspaceId, ...serviceInput } = input;
 			const service = getFilesystemService(ctx, workspaceId);
 			return await service.listDirectory(serviceInput, { signal });
+		}),
+
+	previewImage: queryProcedure
+		.input(
+			z.object({ workspaceId: z.string(), path: z.string().min(1).max(4096) }),
+		)
+		.query(({ ctx, input }) => {
+			const root = ctx.runtime.filesystem.resolveWorkspaceRoot(
+				input.workspaceId,
+			);
+			return readWorkspaceImage(root, input.path);
 		}),
 
 	readFile: queryProcedure

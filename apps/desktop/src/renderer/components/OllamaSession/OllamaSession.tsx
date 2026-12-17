@@ -12,6 +12,7 @@ import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { prepareImage } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/hooks/usePaneRegistry/components/ClaudeSessionPane/composer-images";
 import type { OllamaPaneData } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/types";
 import { IMAGE_LIMIT_MESSAGE, MAX_CHAT_IMAGES } from "shared/image-attachments";
+import { linkedPane } from "shared/linked-devices";
 import type {
 	OllamaDownload,
 	OllamaImage,
@@ -31,6 +32,7 @@ interface Draft {
 const drafts = new Map<string, Draft>();
 export function disposeOllamaPane(key: string) {
 	drafts.delete(key);
+	if (linkedPane(key)) return Promise.resolve();
 	return electronTrpcClient.ollama.close.mutate({ key });
 }
 export function OllamaSession({
@@ -62,10 +64,14 @@ export function OllamaSession({
 	const previousHeight = useRef<number | null>(null);
 	const complete = useRef(new Set<string>());
 	const api = electronTrpcClient.ollama;
-	const models = electronTrpc.ollama.models.useQuery(undefined, {
-		retry: false,
-		staleTime: 30_000,
-	});
+	const linked = Boolean(linkedPane(paneId));
+	const models = electronTrpc.ollama.models.useQuery(
+		linked ? { key: paneId } : undefined,
+		{
+			retry: false,
+			staleTime: 30_000,
+		},
+	);
 	electronTrpc.ollama.stream.useSubscription(
 		{ key: paneId },
 		{
@@ -77,6 +83,7 @@ export function OllamaSession({
 		},
 	);
 	electronTrpc.ollama.downloads.useSubscription(undefined, {
+		enabled: !linked,
 		onData: (next) => {
 			setDownloads(next);
 			const done = new Set(
@@ -205,12 +212,18 @@ export function OllamaSession({
 								{models.isLoading
 									? "Checking local models…"
 									: !online
-										? "Open Ollama on this computer to connect."
+										? linked
+											? "Open Ollama on the desktop to connect."
+											: "Open Ollama on this computer to connect."
 										: !available.length
-											? "Download your first local model below."
+											? linked
+												? "Install a model on the desktop."
+												: "Download your first local model below."
 											: model?.vision
 												? "Send a message or add an image."
-												: "Chat with a model running on this computer."}
+												: linked
+													? "Chat with a model running on the desktop."
+													: "Chat with a model running on this computer."}
 							</p>
 						</div>
 					)}
@@ -259,8 +272,8 @@ export function OllamaSession({
 						)}
 					{working && (
 						<output className="ollama-working">
-							<Cpu size={15} className="motion-safe:animate-pulse" /> Generating
-							locally…
+							<Cpu size={15} className="motion-safe:animate-pulse" />{" "}
+							{linked ? "Generating on desktop…" : "Generating locally…"}
 						</output>
 					)}
 					{chat?.status === "stopped" && (
@@ -278,13 +291,15 @@ export function OllamaSession({
 							<RefreshCw size={13} />
 							Retry
 						</button>
-						<a
-							href="https://ollama.com/download"
-							target="_blank"
-							rel="noreferrer"
-						>
-							Get Ollama
-						</a>
+						{!linked && (
+							<a
+								href="https://ollama.com/download"
+								target="_blank"
+								rel="noreferrer"
+							>
+								Get Ollama
+							</a>
+						)}
 					</div>
 				)}
 				{(error || connectionError || chat?.error) && (
@@ -330,7 +345,11 @@ export function OllamaSession({
 							ref={input}
 							value={draft}
 							aria-label="Message Ollama"
-							placeholder="Message your local model…"
+							placeholder={
+								linked
+									? "Message the desktop model…"
+									: "Message your local model…"
+							}
 							onChange={(e) => setDraft(e.target.value)}
 							onPaste={(e) => {
 								const files = Array.from(e.clipboardData.files);
@@ -378,6 +397,7 @@ export function OllamaSession({
 							}}
 						/>
 						<ModelLibrary
+							linked={linked}
 							models={available}
 							selected={selectedName}
 							disabled={Boolean(working || pending || preparing)}

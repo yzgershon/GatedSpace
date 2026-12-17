@@ -48,7 +48,13 @@ const branch = (path = []) =>
 						name === "window.getPlatform"
 							? "win32"
 							: name === "diagnostics.appVersion"
-								? { version: "1.18.52", isDev: false }
+								? {
+										version:
+											location.search === "?linked-computers"
+												? "1.18.80"
+												: "1.18.52",
+										isDev: false,
+									}
 								: name === "autoUpdate.checkPersonal"
 									? null // Public installers never have a local personal update.
 									: undefined,

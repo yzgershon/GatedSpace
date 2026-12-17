@@ -1,5 +1,6 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@superset/ui/tooltip";
 import { cn } from "@superset/ui/utils";
+import { Monitor, MonitorOff } from "lucide-react";
 import { type ComponentPropsWithoutRef, forwardRef } from "react";
 import { HiChevronRight, HiMiniPlus } from "react-icons/hi2";
 import { RenameInput } from "renderer/components/WorkspaceSidebar/RenameInput";
@@ -7,6 +8,8 @@ import { ProjectThumbnail } from "renderer/routes/_authenticated/components/Proj
 
 interface DashboardSidebarProjectRowProps
 	extends ComponentPropsWithoutRef<"div"> {
+	computer?: string;
+	offline?: boolean;
 	projectName: string;
 	iconUrl: string | null;
 	totalWorkspaceCount: number;
@@ -27,6 +30,8 @@ export const DashboardSidebarProjectRow = forwardRef<
 >(
 	(
 		{
+			computer,
+			offline,
 			projectName,
 			iconUrl,
 			totalWorkspaceCount,
@@ -39,6 +44,7 @@ export const DashboardSidebarProjectRow = forwardRef<
 			onStartRename,
 			onToggleCollapse,
 			onNewWorkspace,
+			onKeyDown: dragKeyDown,
 			className,
 			...props
 		},
@@ -49,6 +55,13 @@ export const DashboardSidebarProjectRow = forwardRef<
 			<div
 				ref={ref}
 				data-project-row
+				title={
+					computer
+						? [projectName, computer, offline ? "Offline" : null]
+								.filter(Boolean)
+								.join(" · ")
+						: undefined
+				}
 				role={isRenaming ? undefined : "button"}
 				tabIndex={isRenaming ? undefined : 0}
 				onClick={isRenaming ? undefined : onToggleCollapse}
@@ -57,6 +70,14 @@ export const DashboardSidebarProjectRow = forwardRef<
 					isRenaming
 						? undefined
 						: (event) => {
+								if (event.target !== event.currentTarget) return;
+								if (event.key === "F2") {
+									event.preventDefault();
+									onStartRename();
+									return;
+								}
+								dragKeyDown?.(event);
+								if (event.defaultPrevented) return;
 								if (event.key === "Enter" || event.key === " ") {
 									event.preventDefault();
 									onToggleCollapse();
@@ -72,11 +93,25 @@ export const DashboardSidebarProjectRow = forwardRef<
 			>
 				<div className="flex min-w-0 flex-1 items-center gap-2 py-0.5">
 					<div className="flex size-5 shrink-0 items-center justify-center">
-						<ProjectThumbnail
-							projectName={projectName}
-							iconUrl={iconUrl}
-							className="size-4 group-hover:hidden"
-						/>
+						{computer ? (
+							offline ? (
+								<MonitorOff
+									size={15}
+									className="desktop-mark group-hover:hidden"
+								/>
+							) : (
+								<Monitor
+									size={15}
+									className="desktop-mark group-hover:hidden"
+								/>
+							)
+						) : (
+							<ProjectThumbnail
+								projectName={projectName}
+								iconUrl={iconUrl}
+								className="size-4 group-hover:hidden"
+							/>
+						)}
 						<HiChevronRight
 							className={cn(
 								"hidden size-4 text-muted-foreground transition-transform group-hover:block",
@@ -93,7 +128,15 @@ export const DashboardSidebarProjectRow = forwardRef<
 							className="-ml-1 h-6 min-w-0 flex-1 bg-transparent border-none px-1 py-0 text-sm font-medium outline-none"
 						/>
 					) : (
-						<span className="truncate">{projectName}</span>
+						<>
+							<span className="truncate">{projectName}</span>
+							{computer && (
+								<span className="desktop-badge">
+									{computer}
+									{offline && <span className="sr-only"> offline</span>}
+								</span>
+							)}
+						</>
 					)}
 				</div>
 
@@ -109,14 +152,18 @@ export const DashboardSidebarProjectRow = forwardRef<
 									}}
 									onKeyDown={(event) => event.stopPropagation()}
 									onContextMenu={(event) => event.stopPropagation()}
-									aria-label="New workspace"
+									aria-label={
+										computer
+											? `Desktop sessions on ${computer}`
+											: "New workspace"
+									}
 									className="hidden size-full items-center justify-center rounded transition-colors hover:bg-muted group-hover:flex group-has-[:focus]:flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 								>
 									<HiMiniPlus className="size-4 text-muted-foreground" />
 								</button>
 							</TooltipTrigger>
 							<TooltipContent side="bottom" sideOffset={4}>
-								New workspace
+								{computer ? "Desktop sessions" : "New workspace"}
 							</TooltipContent>
 						</Tooltip>
 						<span className="text-[10px] font-normal tabular-nums text-muted-foreground group-hover:hidden group-has-[:focus]:hidden">

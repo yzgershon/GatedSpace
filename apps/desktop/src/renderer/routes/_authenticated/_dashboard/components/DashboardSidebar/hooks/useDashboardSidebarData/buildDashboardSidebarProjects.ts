@@ -7,6 +7,7 @@ import type {
 	DashboardSidebarWorkspace,
 	DashboardSidebarWorkspaceType,
 } from "../../types";
+import { getProjectChildrenWorkspaces } from "../../utils/projectChildren";
 
 type SidebarPullRequest = DashboardSidebarWorkspace["pullRequest"];
 
@@ -37,6 +38,7 @@ export interface SidebarWorkspaceInput {
 	id: string;
 	projectId: string;
 	hostId: string;
+	linkedComputer?: string;
 	type: DashboardSidebarWorkspaceType;
 	hostIsOnline: boolean;
 	name: string;
@@ -119,12 +121,16 @@ export function buildDashboardSidebarProjects({
 			id: workspace.id,
 			projectId: workspace.projectId,
 			hostId: workspace.hostId,
+			linkedComputer: workspace.linkedComputer,
 			hostType,
 			type: workspace.type,
 			hostIsOnline:
 				hostType === "remote-device" ? workspace.hostIsOnline : null,
 			accentColor: null,
-			name: getV2WorkspaceDisplayName(workspace),
+			name:
+				workspace.linkedComputer && workspace.type === "main"
+					? project.name
+					: getV2WorkspaceDisplayName(workspace),
 			branch: workspace.branch,
 			pullRequest: pullRequestsByWorkspaceId.get(workspace.id) ?? null,
 			repoUrl:
@@ -246,6 +252,14 @@ export function buildDashboardSidebarProjects({
 		}
 
 		sidebarProject.children = children;
+		// Decide before search can hide a local sibling of a shared project.
+		const rows = getProjectChildrenWorkspaces(children);
+		const owner = rows.find((row) => row.type === "main") ?? rows[0];
+		if (
+			owner?.linkedComputer &&
+			rows.every((row) => row.linkedComputer && row.hostId === owner.hostId)
+		)
+			sidebarProject.linkedWorkspace = owner;
 		return [sidebarProject];
 	});
 }

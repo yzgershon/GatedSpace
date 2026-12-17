@@ -19,6 +19,7 @@ import {
 	SETTING_ITEM_ID,
 	type SettingItemId,
 } from "../../../utils/settings-search";
+import { LinkedComputers } from "./components/LinkedComputers";
 import { ProfileSkeleton } from "./components/ProfileSkeleton";
 import { PublicAccountSettings } from "./components/PublicAccountSettings/PublicAccountSettings";
 import { SyncSettings } from "./components/SyncSettings";
@@ -125,6 +126,9 @@ function CloudAccountSettings({ visibleItems }: AccountSettingsProps) {
 				</p>
 			</div>
 
+			{isItemVisible(SETTING_ITEM_ID.ACCOUNT_COMPUTERS, visibleItems) && (
+				<LinkedComputers />
+			)}
 			{isItemVisible(SETTING_ITEM_ID.ACCOUNT_SYNC, visibleItems) && (
 				<SyncSettings />
 			)}

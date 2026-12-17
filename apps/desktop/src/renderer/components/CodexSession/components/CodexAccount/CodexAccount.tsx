@@ -7,6 +7,7 @@ import {
 } from "renderer/lib/codex-session/store";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { requestAccountSwap } from "renderer/stores/claude-account-swap";
+import { linkedPane } from "shared/linked-devices";
 
 export function CodexAccount({
 	paneId,
@@ -20,6 +21,7 @@ export function CodexAccount({
 		() => getCodexSession(paneId),
 	);
 	const profiles = useQuery({
+		enabled: !linkedPane(paneId),
 		queryKey: ["agent-accounts", "codex"],
 		queryFn: () =>
 			electronTrpcClient.agentAccounts.list.query({ provider: "codex" }),
@@ -39,8 +41,9 @@ export function CodexAccount({
 			electronTrpcClient.codexSession.account.query({ key: paneId }),
 		staleTime: 60_000,
 		retry: false,
-		enabled: !compact,
+		enabled: !compact && !linkedPane(paneId),
 	});
+	if (linkedPane(paneId)) return null;
 	if (compact)
 		return (
 			<SessionAccountButton

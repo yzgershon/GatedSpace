@@ -126,7 +126,7 @@ export const createCodexSessionRouter = () =>
 			)
 			.query(({ input }) => manager.limits(input?.model, input?.key)),
 		skills: publicProcedure
-			.input(z.object({ cwd: z.string().min(1) }))
+			.input(z.object({ key: z.string().optional(), cwd: z.string().min(1) }))
 			.query(({ input }) => manager.skills(input.cwd)),
 		command: publicProcedure
 			.input(

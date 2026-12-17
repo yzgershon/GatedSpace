@@ -15,6 +15,7 @@ import {
 	LuChevronDown,
 	LuChevronRight,
 	LuLayers,
+	LuMonitor,
 	LuSearchX,
 } from "react-icons/lu";
 import {
@@ -31,6 +32,7 @@ import {
 	PROJECT_FILTER_ALL,
 	useV2WorkspacesFilterStore,
 } from "renderer/routes/_authenticated/_dashboard/v2-workspaces/stores/v2WorkspacesFilterStore";
+import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useV2ProjectLocalMetaStore } from "renderer/stores/v2-project-local-meta";
 import { V2WorkspaceProjectIcon } from "../V2WorkspaceProjectIcon";
 import { V2WorkspaceRow } from "./components/V2WorkspaceRow";
@@ -129,6 +131,7 @@ const DEFAULT_DIRECTION_BY_FIELD: Record<SortField, SortDirection> = {
 };
 
 export function V2WorkspacesList({ workspaces }: V2WorkspacesListProps) {
+	const { linkHint } = useHostWorkspaces();
 	const matchRoute = useMatchRoute();
 	const currentWorkspaceMatch = matchRoute({
 		to: "/v2-workspace/$workspaceId",
@@ -242,17 +245,27 @@ export function V2WorkspacesList({ workspaces }: V2WorkspacesListProps) {
 							variant="icon"
 							className="size-14 [&_svg:not([class*='size-'])]:size-7"
 						>
-							{hasActiveFilters ? <LuSearchX /> : <LuLayers />}
+							{hasActiveFilters ? (
+								<LuSearchX />
+							) : linkHint ? (
+								<LuMonitor />
+							) : (
+								<LuLayers />
+							)}
 						</EmptyMedia>
 						<EmptyTitle>
 							{hasActiveFilters
 								? "No workspaces match your filters"
-								: "No workspaces yet"}
+								: (linkHint?.title ?? "No workspaces yet")}
 						</EmptyTitle>
-						<EmptyDescription>
+						<EmptyDescription
+							className="select-text cursor-text"
+							aria-live="polite"
+						>
 							{hasActiveFilters
 								? "Try a different search term or clear the device filter."
-								: "Workspaces you have access to across all your devices will show up here."}
+								: (linkHint?.body ??
+									"Workspaces you have access to across all your devices will show up here.")}
 						</EmptyDescription>
 					</EmptyHeader>
 					{hasActiveFilters ? (

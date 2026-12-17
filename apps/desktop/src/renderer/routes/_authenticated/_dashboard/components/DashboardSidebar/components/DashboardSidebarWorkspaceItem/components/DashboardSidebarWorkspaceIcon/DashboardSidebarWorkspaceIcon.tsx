@@ -6,6 +6,8 @@ import {
 	LuGitPullRequestClosed,
 	LuGitPullRequestDraft,
 	LuListChecks,
+	LuMonitor,
+	LuMonitorOff,
 	LuSquareTerminal,
 } from "react-icons/lu";
 import { TbCloud, TbCloudOff } from "react-icons/tb";
@@ -19,6 +21,7 @@ import type {
 } from "../../../../types";
 
 interface DashboardSidebarWorkspaceIconProps {
+	computer?: string;
 	hostType: DashboardSidebarWorkspaceHostType;
 	workspaceType: DashboardSidebarWorkspaceType;
 	hostIsOnline: boolean | null;
@@ -51,6 +54,7 @@ const PR_COLOR_BY_STATE = {
 } as const;
 
 export function DashboardSidebarWorkspaceIcon({
+	computer,
 	hostType,
 	workspaceType,
 	hostIsOnline,
@@ -94,6 +98,21 @@ export function DashboardSidebarWorkspaceIcon({
 			return (
 				<LuGitBranch
 					className={cn("size-4 transition-colors", iconColor)}
+					strokeWidth={1.75}
+				/>
+			);
+		}
+
+		if (computer) {
+			const Monitor = isRemoteDeviceOffline ? LuMonitorOff : LuMonitor;
+			return (
+				<Monitor
+					aria-label={isRemoteDeviceOffline ? `${computer} offline` : computer}
+					className={cn(
+						"size-4 transition-colors",
+						iconColor,
+						isRemoteDeviceOffline && "opacity-60",
+					)}
 					strokeWidth={1.75}
 				/>
 			);

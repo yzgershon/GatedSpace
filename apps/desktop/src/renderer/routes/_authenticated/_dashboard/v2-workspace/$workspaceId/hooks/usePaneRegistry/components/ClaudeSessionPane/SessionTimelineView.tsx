@@ -819,6 +819,7 @@ const TimelineItemRow = memo(function TimelineItemRow({
 						 * component the document views depend on.
 						 */}
 						<MarkdownRenderer
+							sessionImages
 							content={item.text}
 							// A session carries plenty of text that isn't authored markdown
 							// — /usage output, listings, anything a slash command prints.

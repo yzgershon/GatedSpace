@@ -40,6 +40,10 @@ export type LauncherPaneData = Record<string, never>;
 // the read-only ClaudeSessionsPaneData list above. Minimal per-instance state —
 // the timeline streams from the main-process transport keyed by pane id.
 export interface SessionPaneData {
+	/** The desktop owns this process even when a linked laptop opened it. */
+	linkedLaunch?: boolean;
+	/** Last desktop title. Preserve local aliases when the desktop renames a tab. */
+	linkedTitle?: string;
 	/** Missing on saved Claude panes from earlier versions. */
 	provider?: "claude" | "codex" | "gemini";
 	/** Optional model override; omit for the CLI default. */
@@ -60,6 +64,7 @@ export interface SessionPaneData {
 }
 
 export interface OllamaPaneData {
+	linkedTitle?: string;
 	model?: string;
 	title?: string;
 }

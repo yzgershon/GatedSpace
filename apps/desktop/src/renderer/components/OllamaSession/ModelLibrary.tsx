@@ -34,6 +34,7 @@ import {
 } from "shared/ollama";
 
 export function ModelLibrary({
+	linked = false,
 	models,
 	selected,
 	disabled,
@@ -45,6 +46,7 @@ export function ModelLibrary({
 	onDownload,
 	onCancel,
 }: {
+	linked?: boolean;
 	models: OllamaModel[];
 	selected: string;
 	disabled: boolean;
@@ -69,7 +71,7 @@ export function ModelLibrary({
 	const bytes = electronTrpc.ollama.downloadSize.useQuery(
 		{ model: name },
 		{
-			enabled: open && browse && Boolean(family),
+			enabled: open && !linked && browse && Boolean(family),
 			staleTime: 30 * 60_000,
 			retry: false,
 		},
@@ -95,7 +97,7 @@ export function ModelLibrary({
 			onOpenChange={(value) => {
 				setOpen(value);
 				if (value) {
-					setBrowse(online && !models.length);
+					setBrowse(!linked && online && !models.length);
 					setError("");
 					onRefresh();
 				}
@@ -117,26 +119,32 @@ export function ModelLibrary({
 				<DialogHeader>
 					<DialogTitle>Ollama models</DialogTitle>
 					<DialogDescription>
-						Choose a model to run on this computer.
+						{linked
+							? "Choose an installed model on the linked computer."
+							: "Choose a model to run on this computer."}
 					</DialogDescription>
 				</DialogHeader>
 				<div className="ollama-library-nav">
-					<div className="ollama-segments">
-						<button
-							type="button"
-							aria-pressed={!browse}
-							onClick={() => setBrowse(false)}
-						>
-							Installed
-						</button>
-						<button
-							type="button"
-							aria-pressed={browse}
-							onClick={() => setBrowse(true)}
-						>
-							Download
-						</button>
-					</div>
+					{linked ? (
+						<span>Installed on desktop</span>
+					) : (
+						<div className="ollama-segments">
+							<button
+								type="button"
+								aria-pressed={!browse}
+								onClick={() => setBrowse(false)}
+							>
+								Installed
+							</button>
+							<button
+								type="button"
+								aria-pressed={browse}
+								onClick={() => setBrowse(true)}
+							>
+								Download
+							</button>
+						</div>
+					)}
 					<button
 						type="button"
 						className="ollama-icon"
@@ -150,7 +158,7 @@ export function ModelLibrary({
 						/>
 					</button>
 				</div>
-				{!browse ? (
+				{linked || !browse ? (
 					<div className="ollama-model-list">
 						{models.map((model) => (
 							<button
@@ -185,9 +193,11 @@ export function ModelLibrary({
 							<p>
 								{refreshing
 									? "Checking installed models…"
-									: online
-										? "Download a model to start chatting."
-										: "Open Ollama on this computer, then refresh."}
+									: linked
+										? "Open Ollama and install a model on the desktop, then refresh."
+										: online
+											? "Download a model to start chatting."
+											: "Open Ollama on this computer, then refresh."}
 							</p>
 						)}
 					</div>

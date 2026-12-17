@@ -66,6 +66,8 @@ export function V2WorkspaceRow({
 	} = useDashboardSidebarState();
 	const { copyToClipboard } = useCopyToClipboard();
 	const isMainWorkspace = workspace.type === "main";
+	const MainIcon = workspace.isLinkedDesktop ? LuMonitor : CgLaptop;
+	const canDelete = !isMainWorkspace && !workspace.isLinkedDesktop;
 	const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
 	const { isDeleting } = useDeletingWorkspaces();
 	const deleting = isDeleting(workspace.id);
@@ -141,7 +143,7 @@ export function V2WorkspaceRow({
 
 	const creatorLabel = workspace.isCreatedByCurrentUser
 		? "you"
-		: (workspace.createdByName ?? "unknown");
+		: workspace.createdByName;
 
 	const timeLabel = getRelativeTime(workspace.createdAt.getTime(), {
 		format: "compact",
@@ -254,7 +256,7 @@ export function V2WorkspaceRow({
 								{isMainWorkspace ? (
 									<Tooltip delayDuration={300}>
 										<TooltipTrigger asChild>
-											<CgLaptop
+											<MainIcon
 												className="size-3.5 shrink-0 text-muted-foreground"
 												aria-label="Main workspace"
 											/>
@@ -268,6 +270,14 @@ export function V2WorkspaceRow({
 								>
 									{workspace.name}
 								</span>
+								{workspace.isLinkedDesktop && (
+									<span
+										className="max-w-[40%] truncate text-xs text-muted-foreground md:hidden"
+										title={workspace.hostName}
+									>
+										{workspace.hostName}
+									</span>
+								)}
 								{workspace.pr ? (
 									<WorkspacePrPill
 										pr={workspace.pr}
@@ -302,16 +312,17 @@ export function V2WorkspaceRow({
 
 						<TableCell
 							className="hidden truncate py-1.5 text-xs tabular-nums text-muted-foreground xl:table-cell"
-							title={`Created ${workspace.createdAt.toLocaleString()} by ${creatorLabel}`}
+							title={`Created ${workspace.createdAt.toLocaleString()}${creatorLabel ? ` by ${creatorLabel}` : ""}`}
 						>
-							{timeLabel} · {creatorLabel}
+							{timeLabel}
+							{creatorLabel && ` · ${creatorLabel}`}
 						</TableCell>
 
 						<TableCell className="py-1.5 pr-6">
 							<div className="flex items-center justify-center">
 								{deleting ? (
 									<AsciiSpinner />
-								) : !isMainWorkspace ? (
+								) : canDelete ? (
 									<Button
 										size="icon"
 										variant="ghost"
@@ -352,7 +363,7 @@ export function V2WorkspaceRow({
 							Pin to Sidebar
 						</ContextMenuItem>
 					)}
-					{!isMainWorkspace ? (
+					{canDelete ? (
 						<>
 							<ContextMenuSeparator />
 							<ContextMenuItem
@@ -370,7 +381,7 @@ export function V2WorkspaceRow({
 			    while it's open or a delete is in flight — not idle for every row.
 			    `|| deleting` keeps it mounted through the destroy so a
 			    teardown-failure can re-open it to offer force-delete. */}
-			{!isMainWorkspace && (isDeleteDialogOpen || deleting) ? (
+			{canDelete && (isDeleteDialogOpen || deleting) ? (
 				<DashboardSidebarDeleteDialog
 					workspaceId={workspace.id}
 					workspaceName={workspace.name || workspace.branch}

@@ -12,7 +12,6 @@ import {
 import { useWorkspace } from "renderer/routes/_authenticated/_dashboard/v2-workspace/providers/WorkspaceProvider";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
 import type { V2TerminalPresetRow } from "renderer/routes/_authenticated/providers/CollectionsProvider/dashboardSidebarLocal";
-import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
 import {
 	getPresetLaunchPlan,
 	type PresetLaunchOptions,
@@ -115,13 +114,14 @@ export function useV2PresetExecution({
 	store,
 	launcher,
 }: UseV2PresetExecutionArgs) {
-	const { workspace } = useWorkspace();
+	const { workspace, hostUrl, hostReady } = useWorkspace();
 	const workspaceId = workspace.id;
 	const projectId = workspace.projectId;
 	const collections = useCollections();
 	const workspaceQuery = workspaceTrpc.workspace.get.useQuery(
 		{ id: workspaceId },
 		{
+			enabled: hostReady,
 			refetchOnWindowFocus: false,
 			retry: false,
 		},
@@ -139,8 +139,7 @@ export function useV2PresetExecution({
 	// Read v2 agent configs from the host service — same data source as the
 	// /settings/agents page, so user edits there propagate here. The hook is
 	// already invalidated by mutations in the agents settings page.
-	const { activeHostUrl } = useLocalHostService();
-	const { data: agents = [] } = useV2AgentConfigs(activeHostUrl);
+	const { data: agents = [] } = useV2AgentConfigs(hostUrl);
 
 	const matchedPresets = useMemo(
 		() => filterMatchingPresetsForProject(allPresets, projectId),

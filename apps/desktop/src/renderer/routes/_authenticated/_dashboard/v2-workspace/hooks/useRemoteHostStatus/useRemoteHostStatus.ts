@@ -6,6 +6,8 @@ import { useLiveQuery } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
 import { useRelayUrl } from "renderer/hooks/useRelayUrl";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
+import { useDeviceLinks } from "renderer/lib/linked-devices/store";
+import { LOCAL_ORG_ID } from "renderer/lib/local-mode";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
 import semver from "semver";
@@ -31,6 +33,7 @@ export function useRemoteHostStatus(
 	const relayUrl = useRelayUrl();
 	const organizationId = workspace?.organizationId ?? "";
 	const hostId = workspace?.hostId ?? "";
+	const linked = useDeviceLinks((s) => s.desktop?.machineId === hostId);
 	const isLocal =
 		workspace != null && machineId != null && workspace.hostId === machineId;
 	const filterMachineId = !workspace || isLocal ? "" : hostId;
@@ -60,13 +63,17 @@ export function useRemoteHostStatus(
 	const infoQuery = useQuery({
 		queryKey: ["remoteHostInfo", organizationId, hostId],
 		queryFn: () => getHostServiceClientByUrl(hostUrl).host.info.query(),
-		enabled: workspace != null && !isLocal,
+		enabled:
+			workspace != null &&
+			!isLocal &&
+			!linked &&
+			organizationId !== LOCAL_ORG_ID,
 		staleTime: HOST_INFO_STALE_MS,
 		retry: false,
 	});
 
 	if (!workspace) return { status: "loading" };
-	if (isLocal) return { status: "skip" };
+	if (isLocal || linked) return { status: "skip" };
 
 	if (infoQuery.isSuccess) {
 		const hostVersion = infoQuery.data.version;

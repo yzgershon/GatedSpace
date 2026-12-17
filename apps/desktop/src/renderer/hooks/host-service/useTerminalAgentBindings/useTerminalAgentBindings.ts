@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
+import { usePendingDesktopUrl } from "renderer/lib/linked-devices/store";
 import { useWorkspaceEvent } from "../useWorkspaceEvent";
 import { useWorkspaceHostUrl } from "../useWorkspaceHostUrl";
 
@@ -21,6 +22,7 @@ export function useTerminalAgentBindings(
 	options?: { enabled?: boolean },
 ): Map<string, TerminalAgentBinding> {
 	const hostUrl = useWorkspaceHostUrl(workspaceId);
+	const pendingDesktop = usePendingDesktopUrl();
 	const queryClient = useQueryClient();
 	const queryKey = useMemo(
 		() => ["terminal-agent-bindings", hostUrl, workspaceId] as const,
@@ -28,7 +30,10 @@ export function useTerminalAgentBindings(
 	);
 
 	const enabled =
-		(options?.enabled ?? true) && Boolean(workspaceId) && Boolean(hostUrl);
+		(options?.enabled ?? true) &&
+		Boolean(workspaceId) &&
+		Boolean(hostUrl) &&
+		hostUrl !== pendingDesktop;
 
 	const { data } = useQuery({
 		queryKey,

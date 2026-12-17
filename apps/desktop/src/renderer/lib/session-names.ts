@@ -1,6 +1,7 @@
 import type { Pane, PaneRegistry, Tab } from "@superset/panes";
 import { toast } from "@superset/ui/sonner";
 import type { PaneViewerData } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/types";
+import { renameDesktopSession } from "./linked-devices/store";
 import { paneNameRef } from "./session-name-layout";
 
 export { applySessionNames, paneNameRef } from "./session-name-layout";
@@ -8,6 +9,12 @@ export { applySessionNames, paneNameRef } from "./session-name-layout";
 import { electronTrpcClient } from "./trpc-client";
 
 export function renameSessionPane(pane: Pane<PaneViewerData>, title?: string) {
+	if (pane.id.startsWith("linked_")) {
+		void renameDesktopSession(pane.id, title ?? null).catch((error: Error) =>
+			toast.error(error.message),
+		);
+		return;
+	}
 	const ref = paneNameRef(pane);
 	if (!ref) return;
 	void electronTrpcClient.sessionNames.rename

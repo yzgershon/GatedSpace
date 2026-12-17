@@ -11,6 +11,7 @@ import { DashboardSidebarWorkspaceIcon } from "../DashboardSidebarWorkspaceIcon"
 interface DashboardSidebarCollapsedWorkspaceButtonProps
 	extends ComponentPropsWithoutRef<"button"> {
 	hostType: DashboardSidebarWorkspaceHostType;
+	computer?: string;
 	workspaceType: DashboardSidebarWorkspaceType;
 	hostIsOnline: boolean | null;
 	isActive: boolean;
@@ -26,6 +27,7 @@ export const DashboardSidebarCollapsedWorkspaceButton = forwardRef<
 	(
 		{
 			hostType,
+			computer,
 			workspaceType,
 			hostIsOnline,
 			isActive,
@@ -50,6 +52,7 @@ export const DashboardSidebarCollapsedWorkspaceButton = forwardRef<
 				{...props}
 			>
 				<DashboardSidebarWorkspaceIcon
+					computer={computer}
 					hostType={hostType}
 					workspaceType={workspaceType}
 					hostIsOnline={hostIsOnline}

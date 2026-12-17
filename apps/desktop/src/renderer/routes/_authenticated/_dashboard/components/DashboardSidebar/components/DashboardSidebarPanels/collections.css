@@ -317,3 +317,45 @@
 	font-size: 10px;
 	color: var(--muted-foreground);
 }
+
+/* Link identity belongs to the project, even when its children are folded. */
+.workspace-collection[data-desktop] {
+	--desktop-ink: color-mix(in srgb, var(--foreground) 38%, #14b8be);
+	border-color: color-mix(in srgb, var(--desktop-ink) 34%, var(--border));
+	background: color-mix(in srgb, var(--desktop-ink) 5%, transparent);
+	box-shadow: inset 3px 0
+		color-mix(in srgb, var(--desktop-ink) 78%, transparent);
+}
+.workspace-collection[data-desktop="offline"] {
+	--desktop-ink: var(--muted-foreground);
+	border-style: dashed;
+}
+.workspace-collection .desktop-mark {
+	color: var(--desktop-ink, var(--muted-foreground));
+}
+.workspace-collection .desktop-badge {
+	color: var(--desktop-ink, var(--foreground));
+	background: color-mix(in srgb, currentColor 12%, transparent);
+	border-radius: 5px;
+	padding: 1px 5px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 54%;
+	flex: none;
+	line-height: 16px;
+	font-weight: 600;
+	font-size: 10.5px;
+}
+.workspace-collection[data-desktop] [data-project-row] > div:first-child {
+	gap: 5px;
+}
+.workspace-collection[data-desktop]
+	[data-project-row]
+	> div:first-child
+	> div:first-child {
+	width: 16px;
+}
+.workspace-collection[data-desktop] .workspace-collection-pin {
+	z-index: 1;
+}

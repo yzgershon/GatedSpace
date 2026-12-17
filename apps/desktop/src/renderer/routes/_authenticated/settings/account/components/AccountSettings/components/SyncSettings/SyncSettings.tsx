@@ -56,8 +56,8 @@ export function SyncSettings({
 						{title}
 					</h3>
 					<p className="mt-1 max-w-lg text-sm leading-relaxed text-muted-foreground">
-						Connect your PCs with a private account. Each PC keeps its own
-						Claude and Codex sign-in.
+						Hosted sync uses a private account. Linked computers work without
+						one. Each PC keeps its own Claude and Codex sign-in.
 					</p>
 				</div>
 				{data?.account?.connected && (
@@ -68,7 +68,7 @@ export function SyncSettings({
 			</div>
 			{status.isLoading && (
 				<p className="mt-4 text-sm text-muted-foreground">
-					Checking this computer’s connection…
+					Checking hosted sync…
 				</p>
 			)}
 			{data && (
@@ -76,7 +76,10 @@ export function SyncSettings({
 					<div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-muted/20 p-4">
 						<div className="min-w-0">
 							<p className="truncate text-sm font-medium">
-								{data.account?.email || "This computer is not connected"}
+								{data.account?.email ||
+									(data.account?.connected
+										? "Signed in"
+										: "Hosted sync is off")}
 							</p>
 							<p className="mt-1 text-xs text-muted-foreground">
 								{data.deviceName} · Private hosted sync

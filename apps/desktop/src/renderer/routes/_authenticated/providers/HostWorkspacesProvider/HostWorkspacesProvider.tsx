@@ -3,6 +3,8 @@ import {
 	type UseHostWorkspacesResult,
 	useHostWorkspacesSource,
 } from "renderer/hooks/host-workspaces/useHostWorkspaces";
+import { LinkedLayouts } from "renderer/lib/linked-devices/LinkedLayouts";
+import { useDeviceLinks } from "renderer/lib/linked-devices/store";
 
 const HostWorkspacesContext = createContext<UseHostWorkspacesResult | null>(
 	null,
@@ -16,8 +18,12 @@ const HostWorkspacesContext = createContext<UseHostWorkspacesResult | null>(
  */
 export function HostWorkspacesProvider({ children }: { children: ReactNode }) {
 	const value = useHostWorkspacesSource();
+	const linked = useDeviceLinks(
+		(s) => s.hosting || !!s.desktop || s.incoming.length > 0,
+	);
 	return (
 		<HostWorkspacesContext.Provider value={value}>
+			{linked && <LinkedLayouts />}
 			{children}
 		</HostWorkspacesContext.Provider>
 	);

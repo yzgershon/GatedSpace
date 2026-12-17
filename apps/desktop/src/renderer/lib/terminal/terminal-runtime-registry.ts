@@ -176,10 +176,21 @@ class TerminalRuntimeRegistryImpl {
 	 *
 	 * Idempotent: no-op if already connected/connecting to the same URL.
 	 */
-	connect(terminalId: string, wsUrl: string, instanceId = terminalId) {
+	connect(
+		terminalId: string,
+		wsUrl: string,
+		instanceId = terminalId,
+		linkedHostReady?: boolean,
+	) {
 		const entry = this.getEntry(terminalId, instanceId);
 		if (!entry?.runtime) return;
-		connect(entry.transport, entry.runtime.terminal, wsUrl);
+		connect(entry.transport, entry.runtime.terminal, wsUrl, linkedHostReady);
+	}
+
+	hasEnded(terminalId: string, instanceId: string) {
+		return (
+			this.getEntry(terminalId, instanceId)?.transport._terminated ?? false
+		);
 	}
 
 	/**

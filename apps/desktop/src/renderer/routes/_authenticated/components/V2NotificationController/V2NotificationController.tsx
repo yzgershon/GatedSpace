@@ -1,9 +1,7 @@
 import type { WorkspaceState } from "@superset/panes";
-import { buildHostRoutingKey } from "@superset/shared/host-routing";
 import { useLiveQuery } from "@tanstack/react-db";
 import { useLocation } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useMemo } from "react";
-import { useRelayUrl } from "renderer/hooks/useRelayUrl";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
@@ -17,6 +15,7 @@ import {
 	registerSessionWorkspace,
 } from "renderer/stores/session-activity";
 import { NOTIFICATION_EVENTS } from "shared/constants";
+import { linkedPane } from "shared/linked-devices";
 import type { AgentLifecycleEvent } from "shared/notification-types";
 import {
 	HostNotificationSubscriber,
@@ -87,10 +86,9 @@ export function V2NotificationController() {
 			}
 		},
 	});
-	const { machineId, activeHostUrl } = useLocalHostService();
-	const relayUrl = useRelayUrl();
+	const { activeHostUrl } = useLocalHostService();
 	const visibleWorkspaceIds = useVisibleSidebarWorkspaceIds();
-	const { workspaces: hostWorkspaces } = useHostWorkspaces();
+	const { workspaces: hostWorkspaces, cache } = useHostWorkspaces();
 	const allWorkspaceHosts = useMemo<WorkspaceHostRow[]>(
 		() =>
 			hostWorkspaces.map((workspace) => ({
@@ -139,29 +137,30 @@ export function V2NotificationController() {
 			groupWorkspacesByHostUrl({
 				workspaceHosts,
 				workspaceStatesById,
-				machineId,
+				resolveHostUrl: cache.resolveHostUrl,
 				activeHostUrl,
-				relayUrl,
 			}),
-		[workspaceHosts, workspaceStatesById, machineId, activeHostUrl, relayUrl],
+		[workspaceHosts, workspaceStatesById, cache, activeHostUrl],
 	);
 
 	useEffect(() => {
 		const contexts = [...workspaceStatesById.values()].flatMap((workspace) =>
 			(workspace.paneLayout?.tabs ?? []).flatMap((tab) =>
-				Object.values(tab.panes).map((pane) => ({
-					key: pane.id,
-					workspaceId: workspace.workspaceId,
-					title:
-						pane.titleOverride?.trim() ||
-						(Object.keys(tab.panes).length === 1
-							? tab.titleOverride?.trim()
-							: undefined),
-					visible:
-						pathname.endsWith(`/${workspace.workspaceId}`) &&
-						workspace.paneLayout?.activeTabId === tab.id &&
-						(!tab.maximizedPaneId || tab.maximizedPaneId === pane.id),
-				})),
+				Object.values(tab.panes)
+					.filter((pane) => !linkedPane(pane.id))
+					.map((pane) => ({
+						key: pane.id,
+						workspaceId: workspace.workspaceId,
+						title:
+							pane.titleOverride?.trim() ||
+							(Object.keys(tab.panes).length === 1
+								? tab.titleOverride?.trim()
+								: undefined),
+						visible:
+							pathname.endsWith(`/${workspace.workspaceId}`) &&
+							workspace.paneLayout?.activeTabId === tab.id &&
+							(!tab.maximizedPaneId || tab.maximizedPaneId === pane.id),
+					})),
 			),
 		);
 		void electronTrpcClient.notifications.setSessionContexts
@@ -274,34 +273,26 @@ function getNotificationWorkspaceStatesById({
 function groupWorkspacesByHostUrl({
 	workspaceHosts,
 	workspaceStatesById,
-	machineId,
+	resolveHostUrl,
 	activeHostUrl,
-	relayUrl,
 }: {
 	workspaceHosts: WorkspaceHostRow[];
 	workspaceStatesById: Map<string, HostNotificationWorkspaceState>;
-	machineId: string | null;
+	resolveHostUrl: (hostId: string) => string | null;
 	activeHostUrl: string | null;
-	relayUrl: string;
 }): HostNotificationSubscriberGroup[] {
 	const groups = new Map<string, HostNotificationWorkspaceState[]>();
 	const hostedWorkspaceIds = new Set<string>();
 
 	for (const workspace of workspaceHosts) {
-		const hostUrl = getHostUrlForWorkspace({
-			organizationId: workspace.organizationId,
-			hostId: workspace.hostId,
-			machineId,
-			activeHostUrl,
-			relayUrl,
-		});
+		const hostUrl = resolveHostUrl(workspace.hostId);
+		hostedWorkspaceIds.add(workspace.workspaceId);
 		if (!hostUrl) continue;
 
 		const group = groups.get(hostUrl) ?? [];
 		const state = workspaceStatesById.get(workspace.workspaceId);
 		if (state) group.push(state);
 		groups.set(hostUrl, group);
-		hostedWorkspaceIds.add(workspace.workspaceId);
 	}
 
 	if (activeHostUrl) {
@@ -319,23 +310,4 @@ function groupWorkspacesByHostUrl({
 		hostUrl,
 		workspaces,
 	}));
-}
-
-function getHostUrlForWorkspace({
-	organizationId,
-	hostId,
-	machineId,
-	activeHostUrl,
-	relayUrl,
-}: {
-	organizationId: string;
-	hostId: string;
-	machineId: string | null;
-	activeHostUrl: string | null;
-	relayUrl: string;
-}): string | null {
-	if (machineId && hostId === machineId) {
-		return activeHostUrl;
-	}
-	return `${relayUrl}/hosts/${buildHostRoutingKey(organizationId, hostId)}`;
 }

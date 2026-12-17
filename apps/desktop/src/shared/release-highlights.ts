@@ -434,6 +434,40 @@ export const RELEASE_HIGHLIGHTS = [
 			},
 		],
 	},
+	{
+		version: "1.18.80",
+		title: "Linked computers",
+		changes: [
+			{
+				title: "Use your desktop from your laptop",
+				detail:
+					"Run agents on your desktop and follow their work from your laptop. With Tailscale connected on both PCs, choose Allow pairing on the desktop and Find a desktop on the laptop.",
+				action: "linked-computers",
+			},
+		],
+	},
+	{
+		version: "1.18.81",
+		title: "A clearer view across computers",
+		changes: [
+			{
+				title: "See where you’re working",
+				detail:
+					"Linked projects show the computer name and a teal edge. A dashed edge marks an offline desktop. Connection status and Desktop sessions now sit beside your tabs.",
+				action: "linked-computers",
+			},
+			{
+				title: "Rename work on your desktop",
+				detail:
+					"Right-click a linked project, workspace or agent session, or press F2. The new name appears on both computers. Update both apps to use this feature.",
+			},
+			{
+				title: "See screenshots in the conversation",
+				detail:
+					"Agent replies can show images saved in the workspace. Click a screenshot to open a larger view.",
+			},
+		],
+	},
 ] as const;
 
 function versionParts(version: string): number[] | null {

@@ -27,11 +27,14 @@ export interface BridgeWorkspaceTarget {
 	cwd: string;
 }
 
-export function listBridgeWorkspaceTargets(): BridgeWorkspaceTarget[] {
+export function listBridgeWorkspaceTargets(
+	activeOrganization?: string,
+): BridgeWorkspaceTarget[] {
 	// Current workspaces live in the per-organization host database. Read-only:
 	// this bridge must not run migrations or take ownership of the host's DB.
 	const current: BridgeWorkspaceTarget[] = [];
 	for (const organization of listKnownOrganizationIds()) {
+		if (activeOrganization && organization !== activeOrganization) continue;
 		let db: Database.Database | undefined;
 		try {
 			db = new Database(join(manifestDir(organization), "host.db"), {
@@ -52,6 +55,7 @@ export function listBridgeWorkspaceTargets(): BridgeWorkspaceTarget[] {
 			db?.close();
 		}
 	}
+	if (activeOrganization) return current;
 	const rows = localDb
 		.select({
 			id: workspaces.id,

@@ -31,6 +31,7 @@ const PR_STATE_LABEL: Record<
 interface DashboardSidebarExpandedWorkspaceRowProps
 	extends ComponentPropsWithoutRef<"div"> {
 	workspace: DashboardSidebarWorkspace;
+	computer?: string;
 	isActive: boolean;
 	isRenaming: boolean;
 	renameValue: string;
@@ -53,6 +54,7 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 	(
 		{
 			workspace,
+			computer,
 			isActive,
 			isRenaming,
 			renameValue,
@@ -150,6 +152,12 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 					aria-disabled={isPending ? true : undefined}
 					onClick={onClick}
 					onKeyDown={(event) => {
+						if (event.target !== event.currentTarget) return;
+						if (event.key === "F2" && onDoubleClick && !isRenaming) {
+							event.preventDefault();
+							onDoubleClick();
+							return;
+						}
 						if (onClick && (event.key === "Enter" || event.key === " ")) {
 							event.preventDefault();
 							onClick();
@@ -180,6 +188,7 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 									className="relative mr-2.5 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-foreground/10"
 								>
 									<DashboardSidebarWorkspaceIcon
+										computer={computer}
 										hostType={hostType}
 										workspaceType={workspace.type}
 										hostIsOnline={hostIsOnline}
@@ -193,6 +202,7 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 							) : (
 								<div className="relative mr-2.5 flex size-5 shrink-0 items-center justify-center">
 									<DashboardSidebarWorkspaceIcon
+										computer={computer}
 										hostType={hostType}
 										workspaceType={workspace.type}
 										hostIsOnline={hostIsOnline}
@@ -214,6 +224,15 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 									</p>
 									<p className="text-xs text-muted-foreground">
 										Click to open on GitHub
+									</p>
+								</>
+							) : computer ? (
+								<>
+									<p className="text-xs font-medium">{computer}</p>
+									<p className="text-xs text-muted-foreground">
+										{hostIsOnline === false
+											? "Desktop offline"
+											: "Files and sessions run here"}
 									</p>
 								</>
 							) : (
@@ -280,7 +299,7 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 											{shortcutLabel}
 										</span>
 									)}
-									{isMainWorkspace ? (
+									{isMainWorkspace || computer ? (
 										<Tooltip delayDuration={300}>
 											<TooltipTrigger asChild>
 												<button
