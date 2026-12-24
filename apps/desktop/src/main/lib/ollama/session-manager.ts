@@ -13,6 +13,7 @@ import {
 	ollamaTranscript,
 } from "shared/ollama";
 import { SUPERSET_HOME_DIR } from "../app-environment";
+import { assertCanWrite } from "../linked-devices/continuation/write-guard";
 import { sessionEvents } from "../notifications/session-events";
 import { type ChatInput, OllamaClient } from "./client";
 
@@ -75,6 +76,9 @@ export class OllamaSessions extends EventEmitter {
 	async get(key: string) {
 		return (await this.open(key)).value;
 	}
+	async isBusy(key: string) {
+		return !!(await this.sessions.get(key))?.controller;
+	}
 	private async save(key: string, value: OllamaTranscript) {
 		const dir = this.directory(key);
 		await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -87,6 +91,7 @@ export class OllamaSessions extends EventEmitter {
 		if (!text.trim() && !images.length)
 			throw new Error("Write a message or attach an image.");
 		const session = await this.open(key);
+		assertCanWrite(key);
 		if (session.controller)
 			throw new Error("This conversation already has a reply in progress.");
 		const controller = new AbortController();

@@ -3,6 +3,8 @@ export interface CodexItem {
 	id: string;
 	turnId: string;
 	kind: "user" | "assistant" | "activity";
+	/** Present only while an inline question reply awaits delivery. */
+	pendingQuestionId?: string;
 	title: string;
 	text: string;
 	status?: string;
@@ -15,6 +17,8 @@ export interface CodexItem {
 	url?: string;
 	images?: string[];
 	imagePaths?: string[];
+	/** Linked panes fetch heavy captures and finished tool output only when viewed. */
+	linkedDetails?: { threadId: string; imageCount: number };
 	changes?: { path: string; diff: string; kind: string }[];
 	exitCode?: number;
 	durationMs?: number;
@@ -65,6 +69,8 @@ export interface CodexSessionState {
 	accountId?: string;
 	/** Last explicitly selected permission; collaboration must never elevate it. */
 	permission?: CodexPermission;
+	/** Unique for each explicit change from the paired computer. Never persisted. */
+	linkedModeChange?: string;
 	fast?: boolean;
 	plan?: boolean;
 	key: string;

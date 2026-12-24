@@ -58,6 +58,30 @@ const tabId = (result: Awaited<ReturnType<AgentBrowserService["run"]>>) => {
 	return item.text.replace("tabId: ", "");
 };
 
+test("linked previews require a current session, the right workspace and an owned tab", async () => {
+	const { run, service, operations } = setup();
+	const tab = tabId(
+		await run("browser_open", { url: "https://preview.test/" }),
+	);
+	const key = "codex:a";
+	const workspace = "workspace-a";
+	const lease = await service.prepareLinked(key, workspace, tab);
+	expect(service.ownsLinked(key, workspace, tab, lease)).toBe(true);
+	await expect(
+		service.prepareLinked("claude:b", workspace, tab),
+	).rejects.toThrow();
+	await expect(service.prepareLinked(key, "other", tab)).rejects.toThrow();
+	service.register(key, workspace);
+	expect(service.ownsLinked(key, workspace, tab, lease)).toBe(false);
+	expect(operations).toEqual(["browser_open"]);
+	const replacement = service.prepareLinked(key, workspace, tab);
+	service.register(key, workspace);
+	await expect(replacement).rejects.toThrow("closed");
+	const renewed = await service.prepareLinked(key, workspace, tab);
+	service.unregister(key);
+	expect(service.ownsLinked(key, workspace, tab, renewed)).toBe(false);
+});
+
 test("durable preview preparation preserves the session cwd and reuses a legacy tab", async () => {
 	const { service, run, tools, operations } = setup();
 	service.register("codex:a", "workspace-a", "C:/project");

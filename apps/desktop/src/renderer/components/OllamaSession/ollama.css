@@ -51,7 +51,7 @@
 }
 .ollama-connection button,
 .ollama-connection a {
-	color: var(--foreground);
+	color: var(--primary);
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;

@@ -17,6 +17,7 @@ export function openAgentBrowserTab(
 			Object.values(tab.panes).flatMap((pane) => {
 				if (pane.kind !== "browser") return [];
 				const data = pane.data as BrowserPaneData;
+				if (data.linkedPreview) return [];
 				if (
 					data.agentSessionKey !== request.sessionKey &&
 					(data.agentSessionKey || !known.has(pane.id))
@@ -55,10 +56,14 @@ export function openAgentBrowserTab(
 			prepare?.(pane.id, data);
 			return { paneId: pane.id, reused: true, tabs: list() };
 		}
-		if (!data.agentSessionKey)
+		if (data.agentRevealId !== request.requestId)
 			tools.store.getState().setPaneData({
 				paneId: pane.id,
-				data: { ...data, agentSessionKey: request.sessionKey },
+				data: {
+					...data,
+					agentSessionKey: request.sessionKey,
+					agentRevealId: request.requestId,
+				},
 			});
 		tools.select(tab.id, { focus: false });
 		if (tab.maximizedPaneId && tab.maximizedPaneId !== pane.id)
@@ -90,6 +95,7 @@ export function openAgentBrowserTab(
 				url: url as string,
 				previewMode: "responsive",
 				agentSessionKey: request.sessionKey,
+				agentRevealId: request.requestId,
 			},
 		},
 		false,

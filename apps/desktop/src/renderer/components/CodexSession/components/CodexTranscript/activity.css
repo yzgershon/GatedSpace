@@ -188,19 +188,21 @@
 	letter-spacing: -0.015em;
 	color: var(--foreground);
 }
-.codex-activity-words[data-animated="true"] .codex-activity-word {
-	background: linear-gradient(
-		105deg,
-		var(--muted-foreground) 15%,
-		var(--foreground) 42%,
-		var(--primary) 50%,
-		var(--foreground) 58%,
-		var(--muted-foreground) 85%
-	);
-	background-size: 250% 100%;
-	background-clip: text;
-	-webkit-text-fill-color: transparent;
-	animation: codex-word-sheen 2.6s ease-in-out infinite;
+@media (prefers-reduced-motion: no-preference) {
+	.codex-activity-words[data-animated="true"] .codex-activity-word {
+		background: linear-gradient(
+			105deg,
+			var(--muted-foreground) 15%,
+			var(--foreground) 42%,
+			var(--primary) 50%,
+			var(--foreground) 58%,
+			var(--muted-foreground) 85%
+		);
+		background-size: 250% 100%;
+		background-clip: text;
+		-webkit-text-fill-color: transparent;
+		animation: codex-word-sheen 2.6s ease-in-out infinite;
+	}
 }
 @keyframes codex-word-sheen {
 	from {

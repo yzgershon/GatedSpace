@@ -67,6 +67,7 @@ export function playSoundFile(
 					`while ($p.playState -eq 3) { Start-Sleep -Milliseconds 100 };` +
 					`$p.close()`,
 			],
+			{ windowsHide: true },
 			(error) => {
 				if (error && !callbacks?.isCanceled?.()) {
 					console.warn("[play-sound] Windows playback failed:", error);

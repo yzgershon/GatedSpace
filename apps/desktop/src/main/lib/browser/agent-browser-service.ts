@@ -5,6 +5,7 @@ import {
 	type BrowserPanelResult,
 	browserUrlKey,
 } from "shared/agent-browser";
+import type { PreviewViewport } from "shared/preview-viewport";
 import { z } from "zod";
 
 export const browserInput = z.object({
@@ -146,6 +147,42 @@ export class AgentBrowserService extends EventEmitter {
 	has(key: string) {
 		return this.sessions.has(key);
 	}
+	/** Wake an existing owned tab without selecting it or granting another
+	 * session access. The panel checks persisted ownership again on restore. */
+	async prepareLinked(
+		key: string,
+		workspaceId: string,
+		tabId: string,
+		viewport?: PreviewViewport,
+	) {
+		const session = this.sessions.get(key);
+		if (!session || session.workspaceId !== workspaceId || !this.adapter)
+			throw new Error("Resume this desktop session to reconnect its preview.");
+		const lease = session.lease;
+		const result = await this.requestPanel(
+			key,
+			session,
+			"prepare",
+			tabId,
+			undefined,
+			true,
+			viewport,
+		);
+		if (result.paneId !== tabId || !result.tabs.some((t) => t.tabId === tabId))
+			throw new Error("This tab is no longer available to the session.");
+		await this.adapter.ready(tabId);
+		if (this.sessions.get(key) !== session || session.lease !== lease)
+			throw new Error("The desktop session has closed.");
+		return lease;
+	}
+	ownsLinked(key: string, workspaceId: string, tabId: string, lease: symbol) {
+		const session = this.sessions.get(key);
+		return (
+			session?.lease === lease &&
+			session.workspaceId === workspaceId &&
+			session.tabs.has(tabId)
+		);
+	}
 	unregister(key: string) {
 		this.sessions.delete(key);
 		for (const pending of this.pending.values()) {
@@ -177,6 +214,8 @@ export class AgentBrowserService extends EventEmitter {
 		action: BrowserPanelRequest["action"],
 		paneId?: string,
 		url?: string,
+		mirroring?: boolean,
+		viewport?: PreviewViewport,
 	) {
 		const request: BrowserPanelRequest = {
 			requestId: randomUUID(),
@@ -184,6 +223,8 @@ export class AgentBrowserService extends EventEmitter {
 			sessionKey: key,
 			knownPaneIds: [...session.tabs],
 			action,
+			mirroring,
+			viewport,
 			paneId,
 			url,
 		};

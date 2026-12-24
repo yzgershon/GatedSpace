@@ -1,8 +1,7 @@
 /**
  * The pinned account row, and the last thing in the sidebar.
  *
- * Exactly three things, left to right: who you are, what today has cost, and
- * settings. Nothing else earns a permanent seat at the bottom of every window.
+ * The daily estimate and the Codex account balance are separate controls.
  *
  * The theme control used to live here as a moon that cycled light -> dark ->
  * system. It has moved into the account menu as a submenu, because a cycling
@@ -18,6 +17,7 @@ import { electronTrpc } from "renderer/lib/electron-trpc";
 import { estimateCostUsd, formatUsd } from "renderer/lib/usage-cost";
 import { OrganizationDropdown } from "renderer/routes/_authenticated/_dashboard/components/TopBar/components/OrganizationDropdown";
 import { getLastSettingsRoute } from "renderer/stores/last-settings-route";
+import { CodexCreditsButton } from "./CodexCreditsButton";
 
 function formatTokens(count: number): string {
 	if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
@@ -66,7 +66,7 @@ function SpendToday() {
 					aria-label={
 						asMoney ? `${money} spent today` : `${tokens} tokens today`
 					}
-					className="min-w-0 flex-1 rounded-md px-1 py-1 text-center transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+					className="min-w-max flex-1 whitespace-nowrap rounded-md px-1 py-1 text-center transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring @max-[190px]/account:px-0.5"
 				>
 					<span className="block h-4 overflow-hidden">
 						<span
@@ -98,9 +98,10 @@ export function DashboardSidebarAccountRow() {
 	const navigate = useNavigate();
 
 	return (
-		<div className="flex items-center gap-1">
+		<div className="@container/account flex min-w-0 items-center gap-0.5">
 			<OrganizationDropdown variant="account" />
 			<SpendToday />
+			<CodexCreditsButton />
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<button

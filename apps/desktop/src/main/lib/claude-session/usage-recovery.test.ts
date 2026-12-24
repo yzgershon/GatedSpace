@@ -118,6 +118,80 @@ afterEach(() => {
 	heldElsewhere = false;
 });
 
+test("only confirmed model changes reach linked panes and their replays", async () => {
+	const { manager, transport } = fixture();
+	const changes: string[] = [];
+	manager.on("event:pane", (e) => {
+		if (e.type === "local_model") changes.push(e.model);
+	});
+	for (const reply of ["Unknown model", "Set model to Sonnet 5.6"]) {
+		const pending = manager.runCommand("pane", "/model sonnet");
+		transport.emit("event", {
+			type: "result",
+			subtype: "success",
+			is_error: false,
+			result: reply,
+			num_turns: 0,
+		});
+		expect(await pending).toBe(reply);
+	}
+	expect(changes).toEqual(["sonnet"]);
+	expect(
+		manager.getBufferedEvents("pane").filter((e) => e.type === "local_model"),
+	).toEqual([{ type: "local_model", model: "sonnet" }]);
+});
+
+test("linked Claude permission changes reuse the conversation and account, without sending a prompt", () => {
+	const { manager, transport, transports } = fixture();
+	const events: string[] = [];
+	manager.on("mode:pane", (e) => events.push(e.mode));
+	manager.setLinkedMode("pane", "plan");
+	expect(manager.getSessionMode("pane")).toBe("plan");
+	expect(transport.isRunning).toBe(false);
+	expect(transports[1]?.options).toMatchObject({
+		...transport.options,
+		resumeSessionId: "saved-conversation",
+		forkSession: false,
+		permissionMode: "plan",
+	});
+	manager.setLinkedMode("pane", "bypassPermissions");
+	manager.setLinkedMode("pane", "manual");
+	expect(events).toEqual(["plan", "bypassPermissions", "manual"]);
+	expect(transports.flatMap((t) => t.sent)).toEqual([]);
+	expect(
+		manager
+			.getBufferedEvents("pane")
+			.some((e) => String(e.type) === "linked_mode"),
+	).toBe(false);
+});
+
+test("a brand new Claude pane can switch modes before its transcript exists", () => {
+	const { manager, transports } = fixture();
+	canResume = false;
+	manager.setLinkedMode("pane", "plan");
+	expect(transports).toHaveLength(2);
+	expect(transports[1]?.options.resumeSessionId).toBeUndefined();
+	expect(transports[1]?.options.permissionMode).toBe("plan");
+	expect(transports.flatMap((t) => t.sent)).toEqual([]);
+});
+
+test("a linked mode change cannot fork, replace a busy Claude or move accounts", () => {
+	const { manager, transport, transports } = fixture();
+	manager.send("pane", "Keep this conversation");
+	transport.result();
+	canResume = false;
+	expect(() => manager.setLinkedMode("pane", "bypassPermissions")).toThrow();
+	canResume = true;
+	heldElsewhere = true;
+	expect(() => manager.setLinkedMode("pane", "plan")).toThrow();
+	heldElsewhere = false;
+	expect(transport.isRunning).toBe(true);
+	manager.send("pane", "Keep working");
+	expect(() => manager.setLinkedMode("pane", "bypassPermissions")).toThrow();
+	expect(transports).toHaveLength(1);
+	expect(manager.getSessionMode("pane")).toBe("manual");
+});
+
 test("continuing an interrupted turn reuses its live transport and sends one request", async () => {
 	const { manager, transport, transports } = fixture();
 	manager.send("pane", "Check the change");

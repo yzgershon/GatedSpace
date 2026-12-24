@@ -12,19 +12,16 @@ import {
 	type SessionRef,
 	sessionRefSchema,
 } from "shared/linked-devices";
-import { create } from "zustand";
 import {
 	removeHostServiceSecret,
 	setHostServiceSecret,
 } from "../host-service-auth";
 import { electronTrpcClient } from "../trpc-client";
+import { initial, useDeviceLinks } from "./device-state";
 
 import { sessionRenameOperation } from "./rename";
 
-const initial = { ...emptyLinkStatus, received: false };
-export const useDeviceLinks = create<LinkedStatus & { received: boolean }>(
-	() => initial,
-);
+export { useDeviceLinks };
 
 let viewFlush: ReturnType<typeof setTimeout> | undefined;
 

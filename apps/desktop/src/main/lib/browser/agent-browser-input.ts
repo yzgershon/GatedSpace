@@ -45,8 +45,10 @@ export async function browserInput(
 export function clickBrowserPoint(
 	wc: WebContents,
 	point: { x: number; y: number },
+	validate?: () => void,
 ) {
 	return browserInput(wc, async (send) => {
+		validate?.();
 		const displayed = browserDevtoolsPoint(wc, point);
 		await send("Input.dispatchMouseEvent", {
 			type: "mousePressed",
@@ -77,7 +79,11 @@ const keyCodes: Record<string, string> = {
 	PageUp: "PageUp",
 	PageDown: "PageDown",
 };
-export function pressBrowserKey(wc: WebContents, key: string) {
+export function pressBrowserKey(
+	wc: WebContents,
+	key: string,
+	validate?: () => void,
+) {
 	if (!Object.hasOwn(keyCodes, key) && key.length !== 1)
 		throw new Error("Unsupported key.");
 	return browserInput(wc, async () => {
@@ -88,6 +94,7 @@ export function pressBrowserKey(wc: WebContents, key: string) {
 		const keyCode = keyCodes[key] ?? key;
 		const releaseTab = key === "Tab" ? await containBrowserTab(wc) : undefined;
 		try {
+			validate?.();
 			wc.sendInputEvent({ type: "keyDown", keyCode });
 			if (key.length === 1 || key === "Enter")
 				wc.sendInputEvent({

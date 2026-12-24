@@ -26,6 +26,21 @@ The desktop name and a colored edge identify linked projects, even when collapse
 
 Use matching updates on both computers for project and session renames. If you lose the connection before a change is confirmed, reconnect and check the name before trying again.
 
+## Previews and permissions from the laptop
+
+Update both apps to a build with these controls. Keep the desktop app open. You can leave it on another workspace or in Settings.
+
+- **See a preview.** Open the linked Codex or Claude session on the laptop. When the agent opens a browser preview, the laptop shows the desktop tab in the sidebar. This works with saved previews, websites and development servers running on the desktop. Click, scroll, go back or forward, reload, or enlarge the view. Interactions affect the same tab on the desktop.
+- **Find a tab again.** Choose **Desktop sessions** and look for **Previews** under the desktop name. Select a page by its title and session. Closing the laptop view leaves the desktop tab open. If the desktop tab has closed, ask the agent to open it again. Other browser windows and unrelated personal tabs stay separate.
+- **Change permissions.** In an idle or stopped session, open **Permissions** beside the microphone. Codex offers **Auto**, **Plan**, **Full access** and **Read only**. Claude offers **Auto**, **Plan**, **Full access** and **Manual**. Check the computer and session name before confirming Full access on the laptop. This lets the agent run commands and change files outside the workspace without individual approval prompts. Claude restarts its process on the desktop to apply the mode and resumes the saved conversation.
+- **If a control is unavailable**, reconnect, finish the turn, answer pending requests or clear the queue first. Check the selected mode after a connection loss. The laptop does not automatically repeat a click or a permission change. Provider sign-in and account verification are separate from the session mode.
+
+## Opening long conversations
+
+Update both computers to load large session histories in smaller pieces. In linked Codex sessions the laptop loads large attached images as you scroll to them. Expand a tool to fetch its full output and screenshots. The desktop keeps the originals.
+
+If a connected desktop shows an error about session history, use **Reconnect** in the Codex pane after updating. This asks the desktop for the conversation again and keeps your draft. It does not submit a prompt. A history transfer error is separate from the model’s context limit. You can keep working in the original session on the desktop.
+
 ## Moving between computers
 
 - Use the desktop workspace as the working copy. Existing laptop folders and laptop-only conversations stay on the laptop. For a laptop-only project, first make a private backup, bring the intended revision and any uncommitted work to the desktop, then check the branch and files there. Never copy credentials or a running application database. Start a desktop session with a short handoff if its provider history is unavailable.
@@ -44,6 +59,8 @@ From `apps/desktop`, run the unit tests and the Node transport test. The latter 
 
 ```powershell
 bun test --isolate ./src/main/lib/linked-devices/linked-devices.test.ts ./src/renderer/lib/linked-devices/panes.test.ts ./src/renderer/lib/linked-devices/rename.test.ts
+bun test --isolate ./src/main/lib/linked-devices/session-frames.test.ts ./src/main/lib/linked-devices/codex-history.test.ts
+bun test --isolate ./src/shared/linked-controls.test.ts ./src/main/lib/linked-devices/previews.test.ts ./src/renderer/lib/linked-devices/previews.test.ts ./src/renderer/lib/linked-devices/preview-stream.test.ts
 $testFile = Join-Path ([IO.Path]::GetTempPath()) ("gatedspace-transport-" + [Guid]::NewGuid() + ".cjs")
 bun build scripts/linked-devices/transport.ts --target node --format cjs --outfile $testFile
 if ($LASTEXITCODE -eq 0) { node $testFile }

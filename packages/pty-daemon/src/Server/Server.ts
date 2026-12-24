@@ -276,6 +276,7 @@ export class Server {
 					stdio,
 					env: successorEnv,
 					detached: false,
+					windowsHide: true,
 				},
 			);
 		} catch (err) {

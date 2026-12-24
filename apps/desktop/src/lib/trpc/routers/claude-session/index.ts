@@ -269,7 +269,11 @@ export const createClaudeSessionRouter = () => {
 		stream: publicProcedure
 			.input(z.object({ key: z.string(), adopt: z.boolean().optional() }))
 			.subscription(({ input }) => {
-				return observable<ClaudeStreamEvent | LinkedClaudeReplay>((emit) => {
+				return observable<
+					| ClaudeStreamEvent
+					| LinkedClaudeReplay
+					| import("shared/linked-claude").LinkedClaudeMode
+				>((emit) => {
 					const live = claudeSessionManager.getBufferedEvents(input.key);
 					if (input.adopt) {
 						emit.next({
@@ -285,8 +289,10 @@ export const createClaudeSessionRouter = () => {
 					}
 					const handler = (event: ClaudeStreamEvent) => emit.next(event);
 					claudeSessionManager.on(`event:${input.key}`, handler);
+					claudeSessionManager.on(`mode:${input.key}`, handler);
 					return () => {
 						claudeSessionManager.off(`event:${input.key}`, handler);
+						claudeSessionManager.off(`mode:${input.key}`, handler);
 					};
 				});
 			}),

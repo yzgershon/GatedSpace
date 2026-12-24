@@ -22,7 +22,9 @@ export function MessageQueue({
 }) {
 	const [expanded, setExpanded] = useState(false);
 	const [busy, setBusy] = useState(false);
-	const run = async (action: () => Promise<unknown>) => {
+	const [steeringId, setSteeringId] = useState<string>();
+	const run = async (action: () => Promise<unknown>, steerId?: string) => {
+		setSteeringId(steerId);
 		setBusy(true);
 		queue.setError(undefined);
 		try {
@@ -30,6 +32,7 @@ export function MessageQueue({
 		} catch (error) {
 			queue.setError(error instanceof Error ? error.message : String(error));
 		} finally {
+			setSteeringId(undefined);
 			setBusy(false);
 		}
 	};
@@ -93,11 +96,11 @@ export function MessageQueue({
 						disabled={
 							busy || editor.busy || Boolean(editor.id) || Boolean(sendingId)
 						}
-						onClick={() => void run(() => queue.steer(entry.id))}
+						onClick={() => void run(() => queue.steer(entry.id), entry.id)}
 					>
 						<CornerDownRight size={15} />
 						<span>
-							{sendingId === entry.id
+							{sendingId === entry.id || steeringId === entry.id
 								? "Sending"
 								: provider === "codex"
 									? "Steer"

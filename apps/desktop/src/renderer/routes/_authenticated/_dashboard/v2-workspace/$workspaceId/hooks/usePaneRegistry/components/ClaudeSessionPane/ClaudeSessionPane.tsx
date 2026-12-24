@@ -17,6 +17,7 @@ import type { ClaudeAccount } from "renderer/components/ClaudeAccountSwap";
 import { useWorkspaceHostTarget } from "renderer/hooks/host-service/useWorkspaceHostUrl";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { SessionPaneSkeleton } from "renderer/routes/_authenticated/_dashboard/v2-workspace/components/SessionPaneSkeleton";
+import { claudePaneModel } from "shared/claude-session/models";
 import { linkedPane } from "shared/linked-devices";
 import { SessionView } from "./SessionView";
 import { getPinnedAccount, subscribePinnedAccount } from "./session-account";
@@ -37,7 +38,7 @@ export interface ClaudeSessionPaneProps {
 	paneCount?: number;
 	/** Focused pane in its tab. Only that one shows the keyboard hints. */
 	isActive?: boolean;
-	/** Optional model id; omit for the CLI default. */
+	/** Optional model id overriding the pane default. */
 	model?: string;
 	linkedLaunch?: boolean;
 	/** Session id saved on the pane from a previous run, if any. */
@@ -76,6 +77,7 @@ function ClaudeSessionPaneInner({
 	launch: ClaudePresetLaunch;
 	onSessionId?: (sessionId: string) => void;
 }) {
+	const launchModel = claudePaneModel(model, launch.extraArgs);
 	const {
 		timeline,
 		mode,
@@ -94,7 +96,7 @@ function ClaudeSessionPaneInner({
 		paneKey: paneId,
 		workspaceId,
 		cwd,
-		model,
+		model: launchModel,
 		resumeSessionId,
 		forkSession,
 		binary: launch.binary,
@@ -220,6 +222,7 @@ function ClaudeSessionPaneInner({
 	return (
 		<SessionView
 			timeline={timeline}
+			launchModel={launchModel}
 			mode={mode}
 			effort={effort}
 			onSend={send}

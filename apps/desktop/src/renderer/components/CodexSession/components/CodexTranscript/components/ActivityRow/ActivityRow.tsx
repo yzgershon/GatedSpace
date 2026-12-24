@@ -17,6 +17,7 @@ import {
 	formatDuration,
 } from "../../activity";
 import { ActivityDetails } from "../ActivityDetails/ActivityDetails";
+import { LinkedItem } from "../LinkedItem/LinkedItem";
 
 export const activityIcons = {
 	commandExecution: SquareTerminal,
@@ -32,9 +33,11 @@ export const activityIcons = {
 
 export function ActivityRow({
 	item,
+	sessionKey,
 	activeTurn,
 }: {
 	item: CodexItem;
+	sessionKey?: string;
 	activeTurn: boolean;
 }) {
 	const running = activeTurn && item.status === "inProgress";
@@ -80,7 +83,18 @@ export function ActivityRow({
 				</>
 			}
 		>
-			<ActivityDetails item={item} running={running} />
+			{item.linkedDetails && sessionKey ? (
+				<LinkedItem
+					sessionKey={sessionKey}
+					threadId={item.linkedDetails.threadId}
+					itemId={item.id}
+					turnId={item.turnId}
+				>
+					{(full) => <ActivityDetails item={full} running={running} />}
+				</LinkedItem>
+			) : (
+				<ActivityDetails item={item} running={running} />
+			)}
 		</ActivityDisclosure>
 	);
 }

@@ -20,6 +20,9 @@ export const profileSchema = z.object({
 	hosting: z.boolean(),
 	keepAwake: z.boolean().optional(),
 	client: pinSchema.nullable(),
+	// The local data grant expires on revoke, even when the same laptop
+	// later pairs again using its existing certificate.
+	clientPairId: z.uuid().optional(),
 	desktop: pinSchema
 		.extend({
 			machineId: z.string().min(1).max(256),

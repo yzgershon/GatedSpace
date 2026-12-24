@@ -59,5 +59,6 @@ const claude = {
 };
 export const electronTrpc = {
 	usage: { activeLimits: claude, limitsFor: claude },
+	claudeSession: { limits: claude },
 	codexSession: { limits: { useQuery: useCodexUsage } },
 };

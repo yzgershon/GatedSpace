@@ -115,7 +115,7 @@
     },
     "apps/desktop": {
       "name": "@superset/desktop",
-      "version": "1.18.81",
+      "version": "1.18.84",
       "dependencies": {
         "@agentclientprotocol/claude-agent-acp": "0.56.0",
         "@ai-sdk/anthropic": "3.0.64",
@@ -270,6 +270,7 @@
         "highlight.js": "11.11.1",
         "http-proxy": "1.18.1",
         "idb-keyval": "6.2.2",
+        "ignore": "7.0.5",
         "jose": "6.2.2",
         "libsql": "0.5.22",
         "line-column-path": "3.0.0",
@@ -651,7 +652,7 @@
     },
     "packages/cli": {
       "name": "@superset/cli",
-      "version": "1.18.81",
+      "version": "1.18.84",
       "dependencies": {
         "@clack/prompts": "0.10.1",
         "@superset/cli-framework": "workspace:*",
@@ -746,7 +747,7 @@
     },
     "packages/host-service": {
       "name": "@superset/host-service",
-      "version": "1.18.81",
+      "version": "1.18.84",
       "dependencies": {
         "@agentclientprotocol/claude-agent-acp": "0.56.0",
         "@agentclientprotocol/sdk": "1.2.0",

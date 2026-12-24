@@ -2,7 +2,7 @@
 	"name": "@superset/desktop",
 	"productName": "GatedSpace",
 	"description": "GatedSpace - an agentic development environment for Windows (derived from Superset)",
-	"version": "1.18.81",
+	"version": "1.18.85",
 	"main": "./dist/main/index.js",
 	"resources": "src/resources",
 	"repository": {
@@ -193,6 +193,7 @@
 		"highlight.js": "11.11.1",
 		"http-proxy": "1.18.1",
 		"idb-keyval": "6.2.2",
+		"ignore": "7.0.5",
 		"jose": "6.2.2",
 		"libsql": "0.5.22",
 		"line-column-path": "3.0.0",

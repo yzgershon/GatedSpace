@@ -468,6 +468,97 @@ export const RELEASE_HIGHLIGHTS = [
 			},
 		],
 	},
+	{
+		version: "1.18.82",
+		title: "Pick up where you left off",
+		changes: [
+			{
+				title: "Continue on either computer",
+				detail:
+					"Right-click an idle Codex, Claude or Ollama session and choose the other computer. Pick a workspace to move the conversation. The original stays read-only.",
+				action: "linked-computers",
+			},
+			{
+				title: "Keep selected projects in sync",
+				detail:
+					"Update both computers, then open Linked computers. Share a folder from the desktop, compare it on the laptop and choose which projects to sync automatically.",
+			},
+			{
+				title: "Review conflicting edits",
+				detail:
+					"When both copies change, compare the text before choosing a version. Deleting a file on one computer leaves the other copy in place.",
+			},
+		],
+	},
+	{
+		version: "1.18.83",
+		title: "See desktop previews on your laptop",
+		changes: [
+			{
+				title: "Follow a preview across computers",
+				detail:
+					"Update both computers. When Codex or Claude opens a browser preview on your desktop, the same tab appears beside the linked session on your laptop.",
+				action: "linked-computers",
+			},
+			{
+				title: "Return to a page",
+				detail:
+					"Open Desktop sessions and choose a preview to click, scroll or refresh. Closing the laptop view leaves the desktop tab open.",
+			},
+			{
+				title: "Change session permissions",
+				detail:
+					"Once the linked session is idle, open Permissions beside the microphone. To grant Full access, confirm the computer and session on your laptop.",
+			},
+		],
+	},
+	{
+		version: "1.18.84",
+		title: "Large conversations on linked computers",
+		changes: [
+			{
+				title: "Reopen long desktop sessions",
+				detail:
+					"Update both computers, then open the same session on your laptop. GatedSpace transfers large histories in smaller pieces so you can pick up where you left off.",
+			},
+			{
+				title: "Load screenshots as you go",
+				detail:
+					"In linked Codex sessions, large images load as you scroll to them. Expand a tool to see its screenshots and full output.",
+			},
+			{
+				title: "Reconnect with your draft intact",
+				detail:
+					"If a linked Codex session fails to load, choose Reconnect to try again. Your draft stays in the composer until you send it.",
+			},
+		],
+	},
+	{
+		version: "1.18.85",
+		title: "Follow a conversation as it happens",
+		changes: [
+			{
+				title: "Steer Codex without losing your place",
+				detail:
+					"Follow-ups and replies stay where you sent them, even after a task folds up. Answer one question at a time and expand a long question later to see it in full.",
+			},
+			{
+				title: "Resize a linked preview from your laptop",
+				detail:
+					"Update both computers, then drag the sidebar edge to change the page layout. Text stays sharper on high-resolution displays, and you can see when a message is still sending.",
+			},
+			{
+				title: "Check your model and credits",
+				detail:
+					"New Claude sessions start with Opus 5.6. The picker shows model names. Click the coins beside Settings to check your available Codex balance when your account reports it.",
+			},
+			{
+				title: "More room in compact panes",
+				detail:
+					"Secondary actions move into the menu as panes get narrower. Dark uses warmer surfaces and apricot links. Switching workspaces on Windows now uses the native file watcher to avoid a console flash.",
+			},
+		],
+	},
 ] as const;
 
 function versionParts(version: string): number[] | null {

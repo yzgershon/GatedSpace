@@ -92,6 +92,10 @@ export interface BrowserPaneData {
 	url: string;
 	/** Persist agent ownership so previews can be reused after restarting. */
 	agentSessionKey?: string;
+	/** Changes only on an explicit agent open/select, never on a background refresh. */
+	agentRevealId?: string;
+	/** A remote browser stays on its host. Never load its URL in a local guest. */
+	linkedPreview?: { owner: string; tabId: string };
 	pageTitle?: string;
 	faviconUrl?: string | null;
 	previewMode?: "responsive" | "desktop" | "galaxy-s24";

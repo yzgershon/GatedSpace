@@ -1,3 +1,5 @@
+import type { PreviewViewport } from "./preview-viewport";
+
 /** Galaxy S24: 1080 x 2340 physical pixels, rendered at 3 device pixels per CSS pixel. */
 export const BROWSER_PREVIEW_MODES = [
 	"responsive",
@@ -19,6 +21,7 @@ export function browserPreviewSize(
 }
 
 export interface BrowserPreviewConfig {
+	viewport?: PreviewViewport;
 	mode: BrowserPreviewMode;
 	orientation: BrowserPreviewOrientation;
 	scale: number;

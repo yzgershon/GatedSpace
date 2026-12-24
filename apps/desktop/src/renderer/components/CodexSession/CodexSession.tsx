@@ -40,6 +40,7 @@ export function CodexSession(props: CodexSessionProps) {
 	const callback = useRef(props.onSessionId);
 	callback.current = props.onSessionId;
 	const [error, setError] = useState<string | null>(null);
+	const [linkError, setLinkError] = useState<string | null>(null);
 	const [retry, setRetry] = useState(0);
 	const [loadingEarlier, setLoadingEarlier] = useState(false);
 	const models = useQuery({
@@ -60,10 +61,14 @@ export function CodexSession(props: CodexSessionProps) {
 			{ key: paneId },
 			{
 				onData: (next) => {
-					if (!disposed) publishCodexSession(next);
+					if (disposed) return;
+					setLinkError(null);
+					publishCodexSession(next);
 				},
 				onError: (e) => {
-					if (!disposed) setError(e.message);
+					if (disposed) return;
+					if (linkedPane(paneId)) setLinkError(e.message);
+					else setError(e.message);
 				},
 			},
 		);
@@ -108,6 +113,7 @@ export function CodexSession(props: CodexSessionProps) {
 			<CodexAccount paneId={paneId} compact />
 			<CodexTranscript
 				state={state}
+				connectionFailed={!!linkError}
 				loadingEarlier={loadingEarlier}
 				onReviewChanges={props.onReviewChanges}
 				onEarlier={async () => {
@@ -130,8 +136,22 @@ export function CodexSession(props: CodexSessionProps) {
 					)
 				}
 			/>
-			{state?.usageLimit && <CodexUsageRecovery state={state} />}
-			{!state?.usageLimit && (error || state?.error) && (
+			{linkError && (
+				<div className="codex-error select-text cursor-text" role="alert">
+					<span>{linkError}</span>
+					<button
+						type="button"
+						onClick={() => {
+							setLinkError(null);
+							setRetry((n) => n + 1);
+						}}
+					>
+						Reconnect
+					</button>
+				</div>
+			)}
+			{!linkError && state?.usageLimit && <CodexUsageRecovery state={state} />}
+			{!linkError && !state?.usageLimit && (error || state?.error) && (
 				<div className="codex-error select-text cursor-text" role="alert">
 					{isCodexModelError(error || state?.error) ? (
 						<div className="min-w-0">
@@ -176,7 +196,7 @@ export function CodexSession(props: CodexSessionProps) {
 			<CodexComposer
 				key={paneId}
 				paneId={paneId}
-				state={state}
+				state={linkError ? undefined : state}
 				models={models.data ?? []}
 				modelsLoading={models.isFetching}
 				modelsError={models.error?.message}

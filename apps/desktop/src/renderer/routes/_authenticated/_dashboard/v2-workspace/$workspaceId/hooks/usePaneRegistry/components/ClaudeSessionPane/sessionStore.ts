@@ -382,7 +382,20 @@ function attach(
 	entry.subscription = electronTrpcClient.claudeSession.stream.subscribe(
 		{ key, ...(adoption ? { adopt: true } : {}) },
 		{
-			onData: (event: ClaudeStreamEvent | LinkedClaudeReplay) => {
+			onData: (
+				event:
+					| ClaudeStreamEvent
+					| LinkedClaudeReplay
+					| import("shared/linked-claude").LinkedClaudeMode,
+			) => {
+				if (event.type === "local_model") {
+					recordSessionModel(key, event.model);
+					return;
+				}
+				if (event.type === "linked_mode") {
+					update(key, (snapshot) => ({ ...snapshot, mode: event.mode }));
+					return;
+				}
 				if (event.type === "linked_replay") {
 					const archive = adoption
 						? historyBeforeLive(adoption.past, event.live)
@@ -871,15 +884,17 @@ export function recordSessionModel(key: string, model: string): void {
 	const entry = getOrCreateEntry(key);
 	entry.modelOverride = model;
 	if (entry.options) entry.options = { ...entry.options, model };
-	update(key, (snapshot) => ({
-		...snapshot,
-		timeline: {
-			...snapshot.timeline,
-			header: snapshot.timeline.header
-				? { ...snapshot.timeline.header, model }
-				: undefined,
-		},
-	}));
+	update(key, (snapshot) =>
+		snapshot.timeline.selectedModel === model
+			? snapshot
+			: {
+					...snapshot,
+					timeline: applyEvent(snapshot.timeline, {
+						type: "local_model",
+						model,
+					}),
+				},
+	);
 }
 
 /** Fast is opt-in per session. Only display success after the CLI acknowledges it. */

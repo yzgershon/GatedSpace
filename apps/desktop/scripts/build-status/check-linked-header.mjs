@@ -69,10 +69,24 @@ export async function checkLinkedHeader(page, url, output) {
 	await page.keyboard.press("Enter");
 	await page.getByRole("menuitem", { name: "New Codex session" }).waitFor();
 	assert.equal(await page.getByText("Unrelated").count(), 0);
-	await page.getByRole("menuitem", { name: /Notes/ }).click();
+	await page
+		.getByRole("menuitem", { name: "Rename Notes", exact: true })
+		.click();
+	assert.equal(
+		await page.locator("body").getAttribute("data-rename-target"),
+		"linked_desktop_preview_pane-00000000-0000-4000-8000-000000000081",
+	);
+	await page
+		.getByRole("menuitem", { name: "Rename Notes", exact: true })
+		.waitFor({ state: "hidden" });
+	await menu.click();
+	await page
+		.getByRole("menuitem")
+		.filter({ hasText: "Notes" })
+		.click({ timeout: 5000 });
 	assert.equal(
 		await page.locator("main").getAttribute("data-selection"),
-		"resume",
+		"pane-00000000-0000-4000-8000-000000000081",
 	);
 	// At minimum width, show both the app's offline warning and the link retry
 	// alongside the build and update controls. The rail must still be usable.
@@ -87,7 +101,8 @@ export async function checkLinkedHeader(page, url, output) {
 		(await page.locator(".gs-tabrail-window").boundingBox()).width >= 36,
 	);
 	await menu.click();
-	assert.equal(await page.getByRole("menuitem", { disabled: true }).count(), 5);
+	assert.equal(await page.getByRole("menuitem", { disabled: true }).count(), 6);
+	await page.getByRole("menuitem", { name: "Rename Notes" }).waitFor();
 	await page.keyboard.press("Escape");
 	await page.getByRole("button", { name: /Retry connection/ }).click();
 	assert.equal(await page.locator("body").getAttribute("data-retried"), "yes");

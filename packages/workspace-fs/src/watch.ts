@@ -625,6 +625,10 @@ export class FsWatcherManager {
 			},
 			{
 				ignore: this.ignore,
+				// Parcel's default probes Watchman via _popen (cmd.exe) on every
+				// fresh Windows subscription. Use the native watcher directly so
+				// switching workspaces can't open a transient console.
+				backend: process.platform === "win32" ? "windows" : undefined,
 			},
 		);
 

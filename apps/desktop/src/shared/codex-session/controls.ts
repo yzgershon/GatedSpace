@@ -26,6 +26,34 @@ export function isCodexModelError(error?: string | null) {
 	);
 }
 
+export type CodexCredits =
+	| { kind: "unlimited" }
+	| { kind: "balance"; balance: number };
+
+/** Purchased credits belong to the account, independently of each model's windows. */
+function parseCredits(input: unknown): CodexCredits | null {
+	const { balance, unlimited } = record(input);
+	if (unlimited === true) return { kind: "unlimited" };
+	const amount =
+		typeof balance === "string" && /^\d+(?:\.\d+)?$/.test(balance.trim())
+			? Number(balance)
+			: balance;
+	return typeof amount === "number" && Number.isFinite(amount) && amount >= 0
+		? { kind: "balance", balance: amount }
+		: null;
+}
+
+export function formatCodexCredits(credits?: CodexCredits | null) {
+	if (!credits) return null;
+	if (credits.kind === "unlimited") return "Unlimited";
+	const formatter = new Intl.NumberFormat(undefined, {
+		maximumFractionDigits: 2,
+	});
+	return credits.balance > 0 && credits.balance < 0.01
+		? `<${formatter.format(0.01)}`
+		: formatter.format(credits.balance);
+}
+
 export function normalizeCodexLimits(value: unknown, model?: string) {
 	const result = record(value);
 	const buckets = record(result.rateLimitsByLimitId);
@@ -35,6 +63,10 @@ export function normalizeCodexLimits(value: unknown, model?: string) {
 			)
 		: undefined;
 	const limit = record(match ?? buckets.codex ?? result.rateLimits);
+	const credits =
+		parseCredits(record(buckets.codex).credits) ??
+		parseCredits(record(result.rateLimits).credits) ??
+		parseCredits(limit.credits);
 	const windows = [record(limit.primary), record(limit.secondary)];
 	const five = windows.find((w) => w.windowDurationMins === 300);
 	const weekly = windows.find((w) => w.windowDurationMins === 10080);
@@ -86,6 +118,7 @@ export function normalizeCodexLimits(value: unknown, model?: string) {
 		: null;
 	return {
 		label: "Codex",
+		...(credits ? { credits } : {}),
 		window,
 		fiveHourPercent: percent(five),
 		weeklyPercent: percent(weekly),

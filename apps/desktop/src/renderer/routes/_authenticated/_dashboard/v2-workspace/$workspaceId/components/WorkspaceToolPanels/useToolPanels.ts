@@ -5,20 +5,20 @@ import {
 	linkedToolKey,
 } from "renderer/lib/linked-devices/panes";
 import {
+	activePreview,
+	localToolKey,
+	notifyPreviewLayout,
+	showLinkedPreview,
+	syncLinkedPreviewTitles,
+} from "renderer/lib/linked-devices/previews";
+import {
 	scheduleLinkedViewFlush,
 	useDeviceLinks,
 } from "renderer/lib/linked-devices/store";
-import { reconnectingSubscription } from "renderer/lib/reconnecting-subscription";
-import { electronTrpcClient } from "renderer/lib/trpc-client";
-import type {
-	BrowserPanelRequest,
-	BrowserPanelResult,
-} from "shared/agent-browser";
 import { linkedPaneId } from "shared/linked-devices";
-import { browserRuntimeRegistry } from "../../hooks/usePaneRegistry/components/BrowserPane/browserRuntimeRegistry";
 import type { TerminalLauncher } from "../../hooks/useV2TerminalLauncher";
 import type { SessionPaneData } from "../../types";
-import { openAgentBrowserTab } from "./agent-browser-tab";
+import { connectBrowserPanel } from "./agent-browser-bridge";
 import { createToolPanels } from "./tool-panel-store";
 
 export function useToolPanels(
@@ -27,6 +27,7 @@ export function useToolPanels(
 	launcher: TerminalLauncher,
 	getSessionData?: () => SessionPaneData,
 	linkedHost?: string,
+	activePaneId?: string,
 ) {
 	const sessionDataRef = useRef(getSessionData);
 	sessionDataRef.current = getSessionData;
@@ -37,9 +38,11 @@ export function useToolPanels(
 			createToolPanels({
 				key: linkedHost
 					? linkedToolKey(linkedHost, workspaceId)
-					: `gatedspace:workspace-tools:v1:${encodeURIComponent(host ?? "local")}:${workspaceId}`,
+					: localToolKey(host, workspaceId),
 				storage: window.localStorage,
-				onLayoutSaved: linkedHost ? scheduleLinkedViewFlush : undefined,
+				onLayoutSaved: linkedHost
+					? scheduleLinkedViewFlush
+					: notifyPreviewLayout,
 				createTerminal: () => launcherRef.current.create(),
 				getSessionData: () => sessionDataRef.current?.() ?? {},
 				openSideSession: linkedHost
@@ -61,53 +64,31 @@ export function useToolPanels(
 	useEffect(() => {
 		if (!linkedHost || !catalog) return;
 		for (const ref of catalog.sessions) {
-			if (ref.workspaceId === workspaceId)
+			if (ref.workspaceId === workspaceId) {
+				syncLinkedPreviewTitles(tools, linkedHost, ref);
 				applyLinkedTitle(
 					tools.store,
 					linkedPaneId(linkedHost, workspaceId, ref.key),
 					ref,
 				);
+			}
 		}
 	}, [catalog, linkedHost, tools, workspaceId]);
+	const seen = useRef(new Map<string, string>());
 	useEffect(() => {
-		return reconnectingSubscription<BrowserPanelRequest>(
-			(observer) =>
-				electronTrpcClient.browser.agentOpenRequests.subscribe(
-					{ workspaceId },
-					observer,
-				),
-			async (request) => {
-				let result: BrowserPanelResult | undefined;
-				let failure: string | undefined;
-				try {
-					result = openAgentBrowserTab(tools, request, (paneId, data) => {
-						browserRuntimeRegistry.prepareForAgent(paneId, data, (state) => {
-							const current = tools.store.getState().getPane(paneId)?.pane;
-							if (current?.kind === "browser")
-								tools.store.getState().setPaneData({
-									paneId,
-									data: {
-										...current.data,
-										url: state.url,
-										pageTitle: state.pageTitle,
-										faviconUrl: state.faviconUrl,
-									},
-								});
-						});
-					});
-				} catch (error) {
-					failure = error instanceof Error ? error.message : String(error);
-				}
-				// A failed acknowledgement reconnects and replays this idempotent
-				// request instead of leaving the agent waiting for a lost reply.
-				await electronTrpcClient.browser.agentOpened.mutate({
-					workspaceId,
-					requestId: request.requestId,
-					result,
-					error: failure,
-				});
-			},
+		if (!linkedHost || !catalog?.supportsPreviews || !activePaneId) return;
+		const ref = catalog.sessions.find(
+			(s) =>
+				s.workspaceId === workspaceId &&
+				linkedPaneId(linkedHost, workspaceId, s.key) === activePaneId,
 		);
-	}, [tools, workspaceId]);
+		if (!ref) return;
+		const preview = activePreview(ref, seen.current);
+		if (preview) showLinkedPreview(tools, linkedHost, ref, preview);
+	}, [tools, linkedHost, catalog, activePaneId, workspaceId]);
+	useEffect(() => {
+		if (linkedHost) return;
+		return connectBrowserPanel(workspaceId, host, tools);
+	}, [host, linkedHost, tools, workspaceId]);
 	return tools;
 }

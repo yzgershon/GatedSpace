@@ -42,6 +42,7 @@ export function SessionComposerSettings({
 	mode = "",
 	modes = [],
 	onModeChange,
+	modeHint,
 	effort,
 	efforts,
 	effortNames,
@@ -63,6 +64,7 @@ export function SessionComposerSettings({
 	mode?: string;
 	modes?: ComposerMode[];
 	onModeChange?: (value: string) => void;
+	modeHint?: string;
 	effort: string;
 	efforts: readonly string[];
 	effortNames?: Record<string, string>;
@@ -194,6 +196,9 @@ export function SessionComposerSettings({
 						role="radiogroup"
 						aria-label="Session mode"
 					>
+						{modeHint && (
+							<output className="session-mode-host">{modeHint}</output>
+						)}
 						{modes.map((m) => {
 							const Icon =
 								m.kind === "plan"

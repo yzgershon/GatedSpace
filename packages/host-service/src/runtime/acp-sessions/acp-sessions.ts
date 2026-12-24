@@ -657,6 +657,7 @@ export class AcpSessionManager {
 			process.execPath,
 			[this.adapterEntry ?? resolveAdapterEntry()],
 			{
+				windowsHide: true,
 				cwd,
 				env,
 				stdio: ["pipe", "pipe", "pipe"],

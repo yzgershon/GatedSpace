@@ -46,6 +46,7 @@ const allowed = {
 		"answer",
 		"earlier",
 		"attachment",
+		"linkedItem",
 		...recovery,
 	],
 	gemini: [
@@ -142,9 +143,11 @@ const readOnly = new Set([
 	"cost",
 	"skills",
 	"attachment",
+	"linkedItem",
 	"isRunning",
 ]);
 export class SingleDelivery {
+	constructor(private readonly limit = 512) {}
 	private readonly seen = new Map<
 		string,
 		{ hash: string; expires: number; promise: Promise<unknown> }
@@ -172,7 +175,7 @@ export class SingleDelivery {
 				throw new Error("Conflicting request. Check the active session.");
 			return prior.promise;
 		}
-		if (this.seen.size >= 512)
+		if (this.seen.size >= this.limit)
 			throw new Error("Too many simultaneous changes. Wait a moment.");
 		const promise = Promise.resolve().then(run);
 		this.seen.set(id, { hash, promise, expires: now + 120_000 });

@@ -25,6 +25,7 @@ interface SessionViewProps {
 	fast?: boolean;
 	onFastChange?: (fast: boolean) => Promise<void>;
 	timeline: SessionTimeline;
+	launchModel?: string;
 	mode: SessionMode;
 	effort: EffortLevel;
 	onSend: (text: string, images?: UserImagePayload[]) => void | Promise<void>;
@@ -131,6 +132,7 @@ export function SessionView({
 	fast,
 	onFastChange,
 	timeline,
+	launchModel,
 	mode,
 	effort,
 	onSend,
@@ -309,11 +311,14 @@ export function SessionView({
 				/>
 			)}
 			<SessionComposer
+				lastMessageId={
+					timeline.items.findLast((item) => item.kind === "user")?.id
+				}
 				hasPendingQuestion={timeline.permissions?.some(
 					(request) => request.tool === "AskUserQuestion",
 				)}
 				changes={changes}
-				model={timeline.header?.model}
+				model={timeline.selectedModel ?? timeline.header?.model ?? launchModel}
 				fast={fast}
 				onFastChange={onFastChange}
 				status={timeline.status}

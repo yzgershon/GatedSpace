@@ -21,10 +21,14 @@ export type ExecGh = (
 ) => Promise<unknown>;
 
 export const execGh: ExecGh = async (args, options) => {
-	const env = await getStrictShellEnvironment().catch(
-		() => process.env as Record<string, string>,
-	);
+	// A login-shell probe is POSIX-only. On Windows, inherit the same
+	// environment as the host instead of opening a console to run "command env".
+	const env =
+		process.platform === "win32"
+			? process.env
+			: await getStrictShellEnvironment().catch(() => process.env);
 	const { stdout } = await execFileAsync("gh", args, {
+		windowsHide: true,
 		encoding: "utf8",
 		timeout: options?.timeout ?? 10_000,
 		cwd: options?.cwd,

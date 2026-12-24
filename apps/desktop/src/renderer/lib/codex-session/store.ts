@@ -4,7 +4,7 @@ import { publishSessionProgress } from "renderer/stores/session-progress";
 import type { CodexSessionState } from "shared/codex-session/types";
 import { linkedPane } from "shared/linked-devices";
 import { codexProgress } from "shared/session-progress";
-import { bindCodexDraftSession } from "./draft";
+import { bindCodexDraftSession, updateCodexDraft } from "./draft";
 
 const states = new Map<string, CodexSessionState>();
 const listeners = new Map<string, Set<() => void>>();
@@ -13,6 +13,19 @@ export function getCodexSession(key: string) {
 }
 export function publishCodexSession(state: CodexSessionState) {
 	if (state.threadId) bindCodexDraftSession(state.key, state.threadId);
+	// Update the desktop composer once per explicit remote change. Ordinary
+	// stream frames must not overwrite a subsequent local choice or draft.
+	if (
+		!linkedPane(state.key) &&
+		state.linkedModeChange &&
+		state.linkedModeChange !== states.get(state.key)?.linkedModeChange
+	) {
+		updateCodexDraft(
+			state.key,
+			{ permission: state.permission, plan: state.plan },
+			{ transient: true },
+		);
+	}
 	states.set(state.key, state);
 	publishSessionProgress(state.key, codexProgress(state));
 	for (const listener of listeners.get(state.key) ?? []) listener();

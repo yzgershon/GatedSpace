@@ -239,6 +239,8 @@ export interface SessionTimeline {
 	usageRecovery?: import("../usage-recovery").UsageRecoveryState | null;
 	permissions?: ClaudePermissionRequest[];
 	header?: SessionHeader;
+	/** An acknowledged /model can precede the very first system/init. */
+	selectedModel?: string;
 	items: TimelineItem[];
 	rateLimit?: RateLimitInfo;
 	usage?: SessionUsage;
@@ -700,6 +702,8 @@ export function applyEvent(
 	event: ClaudeStreamEvent,
 ): SessionTimeline {
 	switch (event.type) {
+		case "local_model":
+			return { ...state, selectedModel: event.model };
 		case "local_usage_recovery":
 			return {
 				...state,
@@ -829,6 +833,7 @@ export function applyEvent(
 				// must stop measuring deltas against the old one. `costUsd` itself is
 				// deliberately untouched — that is the number this fixes.
 				costUsdThisRun: 0,
+				selectedModel: undefined,
 				compacting: undefined,
 				turnRecovery:
 					state.turnRecovery?.kind === "interrupted"

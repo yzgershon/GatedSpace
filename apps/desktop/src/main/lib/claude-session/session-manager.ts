@@ -41,6 +41,7 @@ import { USAGE_CONTINUE_MESSAGE } from "shared/usage-recovery";
 import { z } from "zod";
 import { SUPERSET_HOME_DIR } from "../app-environment";
 import { computerUseService } from "../computer-use/service";
+import { assertCanWrite } from "../linked-devices/continuation/write-guard";
 import { ClaudeTurnNotifications } from "../notifications/claude-turn-notifications";
 import { sessionEvents } from "../notifications/session-events";
 import { sessionNames } from "../session-names";
@@ -637,6 +638,80 @@ export class ClaudeSessionManager extends EventEmitter {
 		if (!this.buffers.has(key)) this.buffers.set(key, []);
 		if (this.usageRecovery.get(key)) sessionEvents.usageBlocked(key, true);
 		transport.start();
+		if (this.sessions.get(key) === transport)
+			this.emit(`mode:${key}`, {
+				type: "linked_mode",
+				mode: options.permissionMode ?? "manual",
+			});
+	}
+
+	/** A paired device selects a preset only. All launch options and the
+	 * conversation binding come from the existing desktop process. */
+	setLinkedMode(
+		key: string,
+		mode: NonNullable<ClaudeSessionOptions["permissionMode"]>,
+	) {
+		const options = this.options.get(key);
+		const current = this.sessions.get(key);
+		const sessionId = this.sessionIds.get(key);
+		assertCanWrite(key, "claude", sessionId);
+		if (
+			!current?.isRunning ||
+			!options ||
+			this.isBusy(key) ||
+			this.captures.has(key) ||
+			this.manualContinuations.has(key) ||
+			this.usageRecovery.get(key)?.autoContinue ||
+			this.usageRecovery.isContinuing(key)
+		)
+			throw new Error(
+				"Wait for Claude to be idle before changing permissions.",
+			);
+		const pending = this.buffers
+			.get(key)
+			?.findLast((e) => e.type === "local_permissions");
+		if (pending?.type === "local_permissions" && pending.requests.length)
+			throw new Error("Answer the pending Claude request first.");
+		// Some CLI versions announce an id at initialization but do not
+		// create a transcript until the first prompt. Only such a pristine
+		// pane may be restarted without a saved conversation.
+		const empty =
+			!options.resumeSessionId &&
+			!options.forkSession &&
+			this.getBufferedEvents(key).every(
+				(event) => event.type === "system" && event.subtype === "init",
+			);
+		const resumeSessionId =
+			sessionId &&
+			(!options.configDir ||
+				canResumeUnderConfigDir(options.configDir, sessionId))
+				? sessionId
+				: undefined;
+		if (!resumeSessionId && !empty)
+			throw new Error(
+				"Claude cannot resume this conversation yet. Reopen it on the desktop.",
+			);
+		if (!resumeSessionId && sessionId) this.releaseLockFor(key);
+		// Keep the old process available until strict resume validation succeeds.
+		this.sessions.delete(key);
+		try {
+			this.start(
+				key,
+				{
+					...options,
+					resumeSessionId,
+					forkSession: false,
+					permissionMode: mode,
+				},
+				true,
+			);
+		} catch (error) {
+			if (!this.sessions.has(key)) this.sessions.set(key, current);
+			throw error;
+		}
+		current.dispose();
+		const effort = this.getSessionEffort(key);
+		if (effort) this.send(key, `/effort ${effort}`, true);
 	}
 
 	/**
@@ -722,6 +797,7 @@ export class ClaudeSessionManager extends EventEmitter {
 		usageContinuation = false,
 		dismissQuestions = !silent,
 	): void {
+		assertCanWrite(key, "claude", this.getAttachment(key)?.sessionId);
 		const transport = this.sessions.get(key);
 		if (!transport)
 			throw new Error(
@@ -777,7 +853,12 @@ export class ClaudeSessionManager extends EventEmitter {
 		const options = this.options.get(key);
 		if (options && text) {
 			const model = /^\/model\s+([\w.[\]-]+)$/.exec(pending.command)?.[1];
-			if (model && /set model to/i.test(text)) options.model = model;
+			if (model && /set model to/i.test(text)) {
+				options.model = model;
+				const event: ClaudeStreamEvent = { type: "local_model", model };
+				this.record(key, event);
+				this.emit(`event:${key}`, event);
+			}
 			const fast = /^\/fast (on|off)$/.exec(pending.command)?.[1];
 			if (fast && fastAcknowledgement(text) === (fast === "on"))
 				options.fast = fast === "on";

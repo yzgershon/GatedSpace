@@ -1,6 +1,10 @@
 import { eq } from "@tanstack/db";
 import { useLiveQuery } from "@tanstack/react-db";
-import { createFileRoute, Outlet, useMatchRoute } from "@tanstack/react-router";
+import {
+	createFileRoute,
+	Outlet,
+	useRouterState,
+} from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
 import { useV2UserPreferences } from "renderer/hooks/useV2UserPreferences";
 import { electronTrpc } from "renderer/lib/electron-trpc";
@@ -23,12 +27,20 @@ export const Route = createFileRoute("/_authenticated/_dashboard/v2-workspace")(
 );
 
 function V2WorkspaceLayout() {
-	const matchRoute = useMatchRoute();
-	const workspaceMatch = matchRoute({
-		to: "/v2-workspace/$workspaceId",
+	// Keep the provider aligned with the mounted outlet. When switching
+	// from Settings or following a handoff the pending URL can already
+	// point elsewhere while the previous workspace is still mounted.
+	const workspaceId = useRouterState({
+		select: (state) => {
+			const page = state.matches.find(
+				(m) =>
+					m.routeId === "/_authenticated/_dashboard/v2-workspace/$workspaceId/",
+			);
+			return page && "workspaceId" in page.params
+				? page.params.workspaceId
+				: null;
+		},
 	});
-	const workspaceId =
-		workspaceMatch !== false ? workspaceMatch.workspaceId : null;
 	const collections = useCollections();
 	const { ensureWorkspaceInSidebar } = useDashboardSidebarState();
 	const pendingTransaction = useWorkspaceTransactionsStore((state) =>

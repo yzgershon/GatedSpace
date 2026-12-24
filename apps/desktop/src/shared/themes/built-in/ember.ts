@@ -1,111 +1,96 @@
 import type { Theme } from "../types";
 
-/**
- * Dark theme - Warm dark theme inspired by the Figma start screen design
- * Features a warm, slightly reddish dark background (#151110)
- */
+// Keep the same ID for existing preferences, including users following system dark mode.
 export const darkTheme: Theme = {
 	id: "dark",
 	name: "Dark",
+	description: "Warm black with apricot accents",
 	author: "Superset",
 	type: "dark",
 	isBuiltIn: true,
 
 	ui: {
-		// Core - warm dark tones
-		background: "#151110",
-		foreground: "#eae8e6",
-		card: "#201E1C",
-		cardForeground: "#eae8e6",
-		popover: "#201E1C",
-		popoverForeground: "#eae8e6",
+		background: "#11100f",
+		foreground: "#f2efec",
+		card: "#211f1e",
+		cardForeground: "#f2efec",
+		popover: "#262422",
+		popoverForeground: "#f2efec",
 
-		// Primary - light foreground for contrast
-		primary: "#eae8e6",
-		primaryForeground: "#151110",
+		primary: "#ffad80",
+		primaryForeground: "#21150f",
+		secondary: "#302d2b",
+		secondaryForeground: "#f2efec",
+		muted: "#2b2928",
+		mutedForeground: "#b9b3af",
+		accent: "#383330",
+		accentForeground: "#fff6ef",
 
-		// Secondary - warm grays
-		secondary: "#2a2827",
-		secondaryForeground: "#eae8e6",
+		tertiary: "#191817",
+		tertiaryActive: "#292624",
+		destructive: "#ff8881",
+		destructiveForeground: "#280d0d",
+		border: "#3d3937",
+		input: "#514b47",
+		ring: "#ffad80",
 
-		// Muted - subtle warm grays
-		muted: "#2a2827",
-		mutedForeground: "#a8a5a3",
+		chart1: "#ffad80",
+		chart2: "#80d5aa",
+		chart3: "#efca7a",
+		chart4: "#b6a3f1",
+		chart5: "#ff8881",
 
-		// Accent - warm highlight
-		accent: "#2a2827",
-		accentForeground: "#eae8e6",
+		sidebar: "#191817",
+		sidebarForeground: "#f2efec",
+		sidebarPrimary: "#ffad80",
+		sidebarPrimaryForeground: "#21150f",
+		sidebarAccent: "#302c2a",
+		sidebarAccentForeground: "#fff6ef",
+		sidebarBorder: "#393533",
 
-		// Tertiary - panel backgrounds
-		tertiary: "#1a1716",
-		tertiaryActive: "#252220",
+		sidebarRing: "#ffad80",
+		highlightMatch: "rgba(255, 173, 128, 0.18)",
+		highlightActive: "rgba(255, 173, 128, 0.38)",
+		highlight: "#ffad80",
 
-		// Destructive - warm red
-		destructive: "#cc4444",
-		destructiveForeground: "#ffcccc",
-
-		// Borders - subtle warm gray
-		border: "#2a2827",
-		input: "#2a2827",
-		ring: "#3a3837",
-
-		// Sidebar - slightly lighter than background
-		sidebar: "#1a1716",
-		sidebarForeground: "#eae8e6",
-		sidebarPrimary: "#e07850",
-		sidebarPrimaryForeground: "#151110",
-		sidebarAccent: "#252220",
-		sidebarAccentForeground: "#eae8e6",
-		sidebarBorder: "#2a2827",
-		sidebarRing: "#3a3837",
-
-		// Charts - warm palette
-		chart1: "#e07850",
-		chart2: "#50a878",
-		chart3: "#d4a84b",
-		chart4: "#7b68ee",
-		chart5: "#dc6b6b",
-
-		// Search highlights - warm orange tint matching ember's accent
-		highlightMatch: "rgba(224, 120, 80, 0.2)",
-		highlightActive: "rgba(224, 120, 80, 0.5)",
-
-		// Brand highlight - ember's warm orange
-		highlight: "#e07850",
-		highlightForeground: "#151110",
+		highlightForeground: "#21150f",
+		success: "#80d5aa",
+		successForeground: "#0d1d16",
+		warning: "#efca7a",
+		warningForeground: "#221905",
+		info: "#8cbdf8",
+		infoForeground: "#0d1929",
 	},
 
 	terminal: {
-		background: "#151110",
-		foreground: "#eae8e6",
-		cursor: "#e07850",
-		cursorAccent: "#151110",
-		selectionBackground: "rgba(224, 120, 80, 0.25)",
+		background: "#11100f",
+		foreground: "#f2efec",
+		cursor: "#ffad80",
+		cursorAccent: "#21150f",
+		selectionBackground: "rgba(255, 173, 128, 0.23)",
 
-		// Standard ANSI colors - warm tinted
-		black: "#151110",
-		red: "#dc6b6b",
-		green: "#7ec699",
-		yellow: "#e5c07b",
-		blue: "#61afef",
-		magenta: "#c678dd",
-		cyan: "#56b6c2",
-		white: "#eae8e6",
+		black: "#11100f",
+		red: "#ff8881",
+		green: "#80d5aa",
+		yellow: "#efca7a",
+		blue: "#8cbdf8",
+		magenta: "#d29cee",
+		cyan: "#70ced2",
+		white: "#e9e4e1",
 
-		// Bright ANSI colors
-		brightBlack: "#5c5856",
-		brightRed: "#e88888",
-		brightGreen: "#98d1a8",
-		brightYellow: "#ecd08f",
-		brightBlue: "#7ec0f5",
-		brightMagenta: "#d494e6",
-		brightCyan: "#73c7d3",
+		brightBlack: "#938c88",
+		brightRed: "#ffa59d",
+		brightGreen: "#9ce7bd",
+		brightYellow: "#fbdd99",
+		brightBlue: "#afd3ff",
+		brightMagenta: "#e2b6f6",
+		brightCyan: "#9fe1e1",
 		brightWhite: "#ffffff",
 	},
 
 	editor: {
 		syntax: {
-			comment: "#a8a5a3",
+			comment: "#aba5a0",
 		},
 	},
 };

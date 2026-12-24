@@ -1,12 +1,14 @@
 import { useLiveQuery } from "@tanstack/react-db";
 import { useParams } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
+import { connectBrowserPanel } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/components/WorkspaceToolPanels/agent-browser-bridge";
 import { useDashboardSidebarState } from "renderer/routes/_authenticated/hooks/useDashboardSidebarState";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
 import { linkedPaneId, type SessionRef } from "shared/linked-devices";
+import { ContinuationDialogs } from "../ContinuationDialogs";
 import { useLinkedLaunches } from "../launch";
 import {
 	appendSessions,
@@ -14,6 +16,7 @@ import {
 	linkedSidePanes,
 	type PaneLayout,
 } from "../panes";
+import { localToolKey, previewsChanged, withPreviewTabs } from "../previews";
 import { scheduleLinkedViewFlush, useDeviceLinks } from "../store";
 
 function titleStamp(ref: SessionRef) {
@@ -40,6 +43,42 @@ export function LinkedLayouts() {
 		scheduleLinkedViewFlush();
 	}, [linkedView, workspaceId]);
 	const hosting = useDeviceLinks((s) => s.hosting);
+	const pairedHost = useDeviceLinks((s) => s.hosting && !!s.client);
+	const [previewLayouts, setPreviewLayouts] = useState(
+		new Map<string, string | null>(),
+	);
+	const hostedIds =
+		pairedHost && activeHostUrl && machineId
+			? workspaces
+					.filter(
+						(w) =>
+							w.hostId === machineId &&
+							w.organizationId === activeOrganizationId,
+					)
+					.map((w) => w.id)
+					.sort()
+					.join(",")
+			: "";
+	useEffect(() => {
+		if (!hostedIds || !activeHostUrl) return;
+		const refreshPreviews = () => {
+			const panels = new Map<string, string | null>();
+			for (const id of hostedIds.split(",")) {
+				panels.set(id, localStorage.getItem(localToolKey(activeHostUrl, id)));
+			}
+			setPreviewLayouts(panels);
+		};
+		refreshPreviews();
+		window.addEventListener(previewsChanged, refreshPreviews);
+		const release = hostedIds
+			.split(",")
+			.map((id) => connectBrowserPanel(id, activeHostUrl));
+		return () => {
+			window.removeEventListener(previewsChanged, refreshPreviews);
+			for (const stop of release) stop();
+		};
+	}, [hostedIds, activeHostUrl]);
+	const pairing = useDeviceLinks((s) => s.desktop?.cacheId ?? s.client?.id);
 	const catalog = useDeviceLinks((s) => s.catalog);
 	const incoming = useDeviceLinks((s) => s.incoming);
 	const imported = useRef(new Map<string, string>());
@@ -60,18 +99,22 @@ export function LinkedLayouts() {
 				)
 				.map((w) => w.id),
 		);
-		if (hosting) {
-			const refs = layouts.flatMap((layout) =>
-				local.has(layout.workspaceId)
-					? desktopRefs(layout.workspaceId, layout.paneLayout as PaneLayout)
-					: [],
+		if (hosting || peer) {
+			const byId = new Map(
+				layouts.map((row) => [row.workspaceId, row.paneLayout as PaneLayout]),
 			);
+			const refs = [...local].flatMap((id) => {
+				const main = desktopRefs(id, byId.get(id));
+				return pairedHost && activeHostUrl
+					? withPreviewTabs(main, id, previewLayouts.get(id) ?? null)
+					: main;
+			});
 			const layout = {
 				organizationId: activeHostUrl ? activeOrganizationId : null,
 				workspaceIds: [...local],
 				sessions: refs,
 			};
-			const key = JSON.stringify(layout);
+			const key = JSON.stringify([peer, hosting, pairing, layout]);
 			if (key !== published.current) {
 				published.current = key;
 				void electronTrpcClient.linkedDevices.publish
@@ -80,7 +123,7 @@ export function LinkedLayouts() {
 						published.current = "";
 					});
 			}
-		}
+		} else published.current = "";
 		let cancelled = false;
 		const sync = async () => {
 			await Promise.all([
@@ -146,6 +189,8 @@ export function LinkedLayouts() {
 		};
 	}, [
 		catalog,
+		pairedHost,
+		previewLayouts,
 		collections,
 		ensureWorkspaceInSidebar,
 		hosting,
@@ -153,11 +198,12 @@ export function LinkedLayouts() {
 		isReady,
 		layouts,
 		machineId,
+		pairing,
 		peer,
 		workspaces,
 		launching,
 		activeHostUrl,
 		activeOrganizationId,
 	]);
-	return null;
+	return <ContinuationDialogs />;
 }

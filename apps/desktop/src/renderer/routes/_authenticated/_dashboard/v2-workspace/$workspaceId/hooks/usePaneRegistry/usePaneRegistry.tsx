@@ -41,7 +41,10 @@ import {
 	subscribeCodexSession,
 } from "renderer/lib/codex-session/store";
 import { FileIcon } from "renderer/lib/fileIcons";
+import { ContinuationBoundary } from "renderer/lib/linked-devices/ContinuationBoundary";
 import { LinkedPaneGate } from "renderer/lib/linked-devices/LinkedPaneGate";
+import { LinkedPreviewPane } from "renderer/lib/linked-devices/LinkedPreviewPane";
+import { optionsForPane } from "renderer/lib/linked-devices/move-actions";
 import { getBaseName } from "renderer/lib/pathBasename";
 import { renameSessionPane } from "renderer/lib/session-names";
 import { registerTerminalName } from "renderer/lib/terminal/session-naming";
@@ -361,6 +364,11 @@ export function usePaneRegistry({
 				},
 			},
 			ollama: {
+				compactHeader: { keepActions: ["close"] },
+				contextMenuActions: (ctx, defaults) => [
+					...optionsForPane(ctx.pane.id, ctx.pane.titleOverride || "Ollama"),
+					...defaults,
+				],
 				onRename: renameSessionPane,
 				getIcon: (ctx) => (
 					<span className="flex items-center gap-1.5">
@@ -386,17 +394,21 @@ export function usePaneRegistry({
 							}}
 						/>
 					);
-					return remote || ctx.pane.id.startsWith("linked_") ? (
-						<LinkedPaneGate
-							paneId={ctx.pane.id}
-							workspaceId={workspaceId}
-							hostId={hostId}
-							provider="ollama"
-						>
-							{content}
-						</LinkedPaneGate>
-					) : (
-						content
+					return (
+						<ContinuationBoundary paneId={ctx.pane.id}>
+							{remote || ctx.pane.id.startsWith("linked_") ? (
+								<LinkedPaneGate
+									paneId={ctx.pane.id}
+									workspaceId={workspaceId}
+									hostId={hostId}
+									provider="ollama"
+								>
+									{content}
+								</LinkedPaneGate>
+							) : (
+								content
+							)}
+						</ContinuationBoundary>
 					);
 				},
 				onAfterClose: (pane) => disposeOllamaPane(pane.id),
@@ -425,6 +437,7 @@ export function usePaneRegistry({
 			 */
 			// Live VS Code-style Claude Code session (pane kind "session").
 			session: {
+				compactHeader: { keepActions: ["close"] },
 				renderHeaderExtras: (ctx) =>
 					remote ||
 					(ctx.pane.data as SessionPaneData).provider === "gemini" ? null : (
@@ -593,27 +606,39 @@ export function usePaneRegistry({
 							}
 						/>
 					);
-					return linked ? (
-						gate(content)
-					) : (
-						<LiveCodeLayout
-							paneId={ctx.pane.id}
-							workspaceId={workspaceId}
-							provider={data.provider === "codex" ? "codex" : "claude"}
-							cwd={data.cwd ?? workspaceCwd}
-						>
-							{content}
-						</LiveCodeLayout>
+					return (
+						<ContinuationBoundary paneId={ctx.pane.id}>
+							{linked ? (
+								gate(content)
+							) : (
+								<LiveCodeLayout
+									paneId={ctx.pane.id}
+									workspaceId={workspaceId}
+									provider={data.provider === "codex" ? "codex" : "claude"}
+									cwd={data.cwd ?? workspaceCwd}
+								>
+									{content}
+								</LiveCodeLayout>
+							)}
+						</ContinuationBoundary>
 					);
 				},
-				contextMenuActions: (_ctx, defaults) =>
-					defaults.map((d) =>
+				contextMenuActions: (ctx, defaults) => [
+					...optionsForPane(
+						ctx.pane.id,
+						ctx.pane.titleOverride ||
+							ctx.tab.titleOverride ||
+							(ctx.pane.data as SessionPaneData).provider ||
+							"Claude",
+					),
+					...defaults.map((d) =>
 						d.key === "close-pane"
 							? { ...d, label: "Close Session" }
 							: d.key === "rename-pane"
 								? { ...d, label: "Rename Session" }
 								: d,
 					),
+				],
 				// A session deliberately outlives an unmount (tab switches keep the
 				// process alive); closing the pane is the one thing that kills it.
 				onAfterClose: (pane) => {
@@ -881,12 +906,23 @@ export function usePaneRegistry({
 					}
 					return "Browser";
 				},
-				renderPane: (ctx: RendererContext<PaneViewerData>) => (
-					<BrowserPane ctx={ctx} />
-				),
-				renderToolbar: (ctx: RendererContext<PaneViewerData>) => (
-					<BrowserPaneToolbar ctx={ctx} />
-				),
+				renderPane: (ctx: RendererContext<PaneViewerData>) => {
+					const remote = (ctx.pane.data as BrowserPaneData).linkedPreview;
+					return remote ? (
+						<LinkedPreviewPane {...remote} paneId={ctx.pane.id} />
+					) : (
+						<BrowserPane ctx={ctx} />
+					);
+				},
+				renderToolbar: (ctx: RendererContext<PaneViewerData>) =>
+					(ctx.pane.data as BrowserPaneData).linkedPreview ? (
+						<div
+							className="flex h-full min-w-0 flex-1 items-center"
+							id={`linked-controls-${ctx.pane.id}`}
+						/>
+					) : (
+						<BrowserPaneToolbar ctx={ctx} />
+					),
 				// Destruction handled by useGlobalBrowserLifecycle for now.
 				contextMenuActions: (_ctx, defaults) =>
 					defaults.map((d) =>

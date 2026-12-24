@@ -213,7 +213,7 @@ export function OrganizationDropdown({
 			 */
 			<button
 				type="button"
-				className="group flex min-w-0 shrink items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-left transition-colors hover:bg-accent/50"
+				className="group flex min-w-0 shrink items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-left transition-colors hover:bg-accent/50 @max-[200px]/account:gap-1.5 @max-[200px]/account:px-1 @max-[185px]/account:pr-0"
 				aria-label={localMode ? "Account menu" : "Organization menu"}
 				title={displayName}
 			>
@@ -221,7 +221,7 @@ export function OrganizationDropdown({
 					size="xs"
 					fullName={displayName}
 					image={localMode ? undefined : activeOrganization?.logo}
-					className="size-6 shrink-0 rounded-[7px]"
+					className="size-6 shrink-0 rounded-[7px] @max-[172px]/account:hidden"
 				/>
 				<span className="flex min-w-0 flex-col leading-[1.15]">
 					<span className="truncate font-medium text-[13px] text-foreground">

@@ -871,6 +871,106 @@ try {
 	)
 		throw Error("Reduced motion ignored");
 	checks.push("narrow pane layouts and reduced motion pass");
+	const between = [
+		{ ...base, id: "first", kind: "user", text: "Check the desktop layout." },
+		{
+			...base,
+			id: "progress",
+			kind: "assistant",
+			phase: "commentary",
+			text: "Checking the panel width.",
+		},
+		{
+			...base,
+			id: "local-user-steer",
+			kind: "user",
+			text: "Include the narrow layout too.",
+		},
+		{
+			...base,
+			id: "report",
+			kind: "assistant",
+			phase: "commentary",
+			text: "I found two layouts.",
+		},
+		{
+			...base,
+			id: "local-user-reply",
+			kind: "user",
+			text: `Question: ${"Long context. ".repeat(36)}Which layout?\nAnswer: Keep the narrow one`,
+		},
+		{
+			...base,
+			id: "after",
+			kind: "assistant",
+			phase: "commentary",
+			text: "Checking your choice.",
+		},
+	];
+	await update({
+		items: between,
+		status: "working",
+		turnId: "desktop-turn",
+		approvals: [],
+	});
+	const timeline = page.locator(".codex-transcript .codex-turn");
+	await timeline.locator(".codex-reply").waitFor();
+	const order = await timeline
+		.locator("[data-prompt-id], .codex-commentary, .codex-live-activity")
+		.evaluateAll((nodes) =>
+			nodes.map(
+				(el) =>
+					el.getAttribute("data-prompt-id") ||
+					(el.classList.contains("codex-commentary") ? "progress" : "live"),
+			),
+		);
+	if (
+		order.join(",") !==
+		"first,progress,local-user-steer,progress,local-user-reply,progress,live"
+	)
+		throw Error(`Wrong steer/reply order: ${order.join(",")}`);
+	await timeline.getByRole("button", { name: "Show full question" }).click();
+	await timeline.getByRole("button", { name: "Collapse question" }).click();
+	await update({
+		items: [
+			...between,
+			{
+				...base,
+				id: "done",
+				kind: "assistant",
+				phase: "final_answer",
+				text: "The layout is ready.",
+			},
+		],
+		status: "idle",
+		turnId: null,
+		turns: [{ id: "desktop-turn", status: "completed" }],
+	});
+	await timeline.locator(".codex-live-activity").waitFor({ state: "detached" });
+	await timeline
+		.locator(".codex-work-body")
+		.first()
+		.waitFor({ state: "detached" });
+	if (
+		(await timeline.locator(".codex-work-heading").count()) !== 3 ||
+		!(await timeline
+			.getByText("Include the narrow layout too.", { exact: true })
+			.isVisible()) ||
+		!(await timeline
+			.getByText("Keep the narrow one", { exact: true })
+			.isVisible()) ||
+		!(await timeline
+			.getByText("The layout is ready.", { exact: true })
+			.isVisible())
+	)
+		throw Error("Collapsed work hid a direction, answer or final response");
+	await timeline.locator(".codex-work-heading").nth(1).click();
+	await timeline.getByText("I found two layouts.", { exact: true }).waitFor();
+	if ((await timeline.locator(".codex-work-body").count()) !== 1)
+		throw Error("Independent work groups expanded together");
+	checks.push(
+		"steers and question replies retain their place during work and after collapse",
+	);
 	await page.setViewportSize({ width: 1400, height: 950 });
 	await page.goto(`http://127.0.0.1:${port}/?paired`);
 	await page.getByRole("textbox", { name: "Message Codex" }).waitFor();

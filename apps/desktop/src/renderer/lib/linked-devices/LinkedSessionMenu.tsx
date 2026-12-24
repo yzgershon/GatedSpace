@@ -2,13 +2,16 @@ import {
 	ContextMenu,
 	ContextMenuContent,
 	ContextMenuItem,
+	ContextMenuSeparator,
 	ContextMenuTrigger,
 } from "@superset/ui/context-menu";
 import { toast } from "@superset/ui/sonner";
 import { Copy, Pencil } from "lucide-react";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import { useCopyToClipboard } from "renderer/hooks/useCopyToClipboard";
 import { linkedPane } from "shared/linked-devices";
+import { useDeviceLinks } from "./device-state";
+import { optionsForPane } from "./move-actions";
 import { requestSessionRename } from "./rename-actions";
 
 export function LinkedSessionMenu({
@@ -21,13 +24,17 @@ export function LinkedSessionMenu({
 	children: ReactElement;
 }) {
 	const { copyToClipboard } = useCopyToClipboard();
-	if (!paneId || !linkedPane(paneId)) return children;
+	const paired = useDeviceLinks((s) => !!(s.desktop || s.client));
+	const [open, setOpen] = useState(false);
+	if (!paneId || (!linkedPane(paneId) && !paired)) return children;
+	const remote = !!linkedPane(paneId);
+	const choices = open ? optionsForPane(paneId, title) : [];
 	return (
-		<ContextMenu>
+		<ContextMenu onOpenChange={setOpen}>
 			<ContextMenuTrigger
 				asChild
 				onKeyDown={(event) => {
-					if (event.key === "F2") {
+					if (remote && event.key === "F2") {
 						event.preventDefault();
 						event.stopPropagation();
 						requestSessionRename(paneId);
@@ -37,10 +44,23 @@ export function LinkedSessionMenu({
 				{children}
 			</ContextMenuTrigger>
 			<ContextMenuContent onCloseAutoFocus={(event) => event.preventDefault()}>
-				<ContextMenuItem onSelect={() => requestSessionRename(paneId)}>
-					<Pencil className="mr-2 size-4" />
-					Rename session
-				</ContextMenuItem>
+				{choices.map((choice) => (
+					<ContextMenuItem
+						key={choice.key}
+						disabled={choice.disabled}
+						onSelect={choice.onSelect}
+					>
+						<span className="mr-2 [&_svg]:size-4">{choice.icon}</span>
+						{choice.label}
+					</ContextMenuItem>
+				))}
+				{choices.length > 0 && <ContextMenuSeparator />}
+				{remote && (
+					<ContextMenuItem onSelect={() => requestSessionRename(paneId)}>
+						<Pencil className="mr-2 size-4" />
+						Rename session
+					</ContextMenuItem>
+				)}
 				<ContextMenuItem
 					onSelect={() =>
 						void copyToClipboard(title)

@@ -42,6 +42,7 @@ export async function execGitWithShellPath(
 	// write, and Windows searches cwd before PATH — so a `git.cmd` committed at
 	// the repo root would otherwise run instead of git.
 	return execFileAsync(resolveBinaryFromPath("git", env), args, {
+		windowsHide: true,
 		...options,
 		encoding: "utf8",
 		env,

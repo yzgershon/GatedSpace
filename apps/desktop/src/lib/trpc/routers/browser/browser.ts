@@ -13,6 +13,7 @@ import { resolvePageFavicon } from "main/lib/browser/page-favicon";
 import { browserPanelResultSchema } from "shared/agent-browser";
 import { BROWSER_PREVIEW_MODES } from "shared/browser-preview";
 import { BROWSER_SCRIPT_NAMES, getBrowserScript } from "shared/browser-scripts";
+import { previewViewport } from "shared/preview-viewport";
 import { z } from "zod";
 import { publicProcedure, router } from "../..";
 
@@ -95,12 +96,15 @@ export const createBrowserRouter = () => {
 
 		setPreview: publicProcedure
 			.input(
-				z.object({
-					paneId: z.string(),
-					mode: z.enum(BROWSER_PREVIEW_MODES),
-					orientation: z.enum(["portrait", "landscape"]),
-					scale: z.number().finite().min(0.01).max(1),
-				}),
+				z
+					.object({
+						paneId: z.string(),
+						mode: z.enum(BROWSER_PREVIEW_MODES),
+						orientation: z.enum(["portrait", "landscape"]),
+						scale: z.number().finite().min(0.01).max(4),
+						viewport: previewViewport.optional(),
+					})
+					.refine((config) => config.viewport || config.scale <= 1),
 			)
 			.mutation(({ input }) => {
 				const wc = browserManager.getWebContents(input.paneId);

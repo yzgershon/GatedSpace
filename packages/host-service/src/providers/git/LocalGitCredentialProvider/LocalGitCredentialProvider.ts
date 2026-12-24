@@ -88,7 +88,7 @@ export class LocalGitCredentialProvider implements GitCredentialProvider {
 			const child = execFile(
 				"git",
 				["credential", "fill"],
-				{ timeout: 10_000, env },
+				{ timeout: 10_000, env, windowsHide: true },
 				(error, stdout) => {
 					if (error) {
 						resolve(null);
@@ -109,7 +109,7 @@ export class LocalGitCredentialProvider implements GitCredentialProvider {
 			execFile(
 				"gh",
 				["auth", "token"],
-				{ timeout: 10_000, env },
+				{ timeout: 10_000, env, windowsHide: true },
 				(error, stdout) => {
 					resolve(error ? null : stdout.trim() || null);
 				},

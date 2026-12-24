@@ -8,6 +8,7 @@ import type { HostCatalog, SessionRef } from "shared/linked-devices";
 import type { Identity, Pin } from "./identity";
 import type { LinkNetwork, NetworkNode } from "./network";
 import { type AgentApi, serveRpc } from "./rpc";
+import { SESSION_FORMAT, SESSION_HEADER } from "./session-frames";
 import {
 	expectedPeer,
 	finishSession,
@@ -147,7 +148,13 @@ export class LinkedHost {
 			return respondError(stream, 403);
 		const api = this.options.api;
 		if (route === "/call" || route === "/observe")
-			return serveRpc(stream, api.machineId, api.agents, route === "/observe");
+			return serveRpc(
+				stream,
+				api.machineId,
+				api.agents,
+				route === "/observe",
+				headers[SESSION_HEADER] === SESSION_FORMAT,
+			);
 		if (route.startsWith("/workspace/") || route.startsWith("/socket/")) {
 			const local = api.workspace();
 			if (!local || local.machineId !== api.machineId)

@@ -206,6 +206,7 @@ function resolveExecutable(file: string): string {
 function reprobeErrno(meta: SessionMeta): string {
 	try {
 		const probe = childProcess.spawnSync(meta.shell, ["-c", ":"], {
+			windowsHide: true,
 			cwd: meta.cwd,
 			timeout: 1000,
 			stdio: "ignore",

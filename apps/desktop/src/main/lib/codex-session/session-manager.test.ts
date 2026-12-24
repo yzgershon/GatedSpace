@@ -163,6 +163,35 @@ const fixture = () => {
 	return { manager, transport, names };
 };
 
+test("a linked Codex mode change stays in this idle thread and plan drops full access", async () => {
+	const { manager, transport } = fixture();
+	const key = "linked-mode";
+	const state = await manager.start({ key, cwd: "/workspace" });
+	const id = state.threadId;
+	const calls = transport.calls.length;
+	manager.setLinkedMode(key, "full-access");
+	const stamp = state.linkedModeChange;
+	expect(stamp).toBeTruthy();
+	expect(state.permission).toBe("full-access");
+	manager.setLinkedMode(key, "plan");
+	expect(state.linkedModeChange).not.toBe(stamp);
+	expect(state).toMatchObject({
+		permission: "default",
+		plan: true,
+		threadId: id,
+	});
+	manager.setLinkedMode(key, "default");
+	expect(state.plan).toBe(false);
+	expect(transport.calls).toHaveLength(calls);
+	state.status = "working";
+	expect(() => manager.setLinkedMode(key, "full-access")).toThrow();
+	state.status = "idle";
+	state.approvals.push({ id: "pending" } as (typeof state.approvals)[number]);
+	expect(() => manager.setLinkedMode(key, "full-access")).toThrow();
+	expect(state.permission).toBe("default");
+	expect(state.approvals).toHaveLength(1);
+});
+
 test("compaction starts and settles a single activity in its own turn", async () => {
 	const { manager, transport } = fixture();
 	const key = "compact-pane";
@@ -398,6 +427,80 @@ test.each([
 });
 
 describe("native Codex session lifecycle", () => {
+	test("an async reply appears before the RPC returns and its echo keeps the original position", async () => {
+		const { manager, transport } = fixture();
+		const state = await manager.start({ key: "order", cwd: "/workspace" });
+		const notify = (item: unknown) =>
+			transport.emit("notification", {
+				method: "item/completed",
+				params: { threadId: state.threadId, turnId: "one", item },
+			});
+		transport.emit("notification", {
+			method: "turn/started",
+			params: { threadId: state.threadId, turn: { id: "one" } },
+		});
+		notify({
+			id: "before",
+			type: "agentMessage",
+			text: "Checking",
+			phase: "commentary",
+		});
+		const id =
+			transport.askUser?.({
+				session: "codex:order",
+				questions: [{ title: "Which one?", options: ["Both"] }],
+			}) ?? "";
+		const text = "Question: Which one?\nAnswer: Both";
+		transport.steerFailure = () => {
+			expect(state.items.at(-1)).toMatchObject({
+				kind: "user",
+				text,
+				turnId: "one",
+				pendingQuestionId: id,
+			});
+			notify({
+				id: "after",
+				type: "agentMessage",
+				text: "Checking both",
+				phase: "commentary",
+			});
+			notify({
+				id: "echo",
+				type: "userMessage",
+				content: [{ type: "text", text }],
+			});
+		};
+		await manager.answer("order", id, true, { "0": "Both" });
+		expect(state.items.map((item) => item.id)).toEqual([
+			"before",
+			"echo",
+			"after",
+		]);
+		expect(state.items.some((item) => item.pendingQuestionId)).toBe(false);
+		expect(state.approvals).toHaveLength(0);
+	});
+
+	test("a secret native answer is returned to the request but never appended to history", async () => {
+		const { manager, transport } = fixture();
+		const state = await manager.start({ key: "private", cwd: "/workspace" });
+		transport.emit("request", {
+			id: 33,
+			method: "item/tool/requestUserInput",
+			params: {
+				threadId: state.threadId,
+				turnId: "private-turn",
+				questions: [
+					{ id: "private", question: "Private input", isSecret: true },
+				],
+			},
+		});
+		manager.answer("private", "number:33", true, {
+			private: "sensitive value",
+		});
+		expect(transport.replies).toHaveLength(1);
+		expect(JSON.stringify(state)).not.toContain("sensitive value");
+	});
+
 	test("GatedSpace async answers steer active work, survive completion and retain failed answers for retry", async () => {
 		const { manager, transport } = fixture();
 		const state = await manager.start({ key: "async", cwd: "/workspace" });
@@ -438,6 +541,10 @@ describe("native Codex session lifecycle", () => {
 		complete();
 		expect(state.approvals).toHaveLength(1);
 		await manager.answer("async", later, true, { "0": "Custom color" });
+		expect(state.items.at(-1)).toMatchObject({
+			turnId: "turn-id",
+			text: "Question: Which color?\nAnswer: Custom color",
+		});
 		expect(transport.calls.at(-1)?.method).toBe("turn/start");
 		expect(transport.calls.at(-1)?.params).not.toHaveProperty("approvalPolicy");
 		start();
@@ -449,11 +556,15 @@ describe("native Codex session lifecycle", () => {
 			manager.answer("async", retry, true, { "0": "Teal" }),
 		).rejects.toThrow("Connection dropped");
 		expect(state.approvals).toHaveLength(1);
+		expect(state.items.filter((i) => i.kind === "user")).toHaveLength(2);
+		expect(state.items.some((i) => i.pendingQuestionId)).toBe(false);
 		transport.steerFailure = () => {
 			complete();
 			throw new Error("No active turn");
 		};
 		await manager.answer("async", retry, true, { "0": "Teal" });
+		expect(state.items.filter((i) => i.kind === "user")).toHaveLength(3);
+		expect(state.items.at(-1)?.turnId).toBe("turn-id");
 		expect(transport.calls.at(-1)?.method).toBe("turn/start");
 		expect(state.approvals).toHaveLength(0);
 		expect(() =>
@@ -794,6 +905,11 @@ describe("native Codex session lifecycle", () => {
 		).toThrow("no longer pending");
 		expect(transport.replies).toHaveLength(0);
 		manager.answer("question", "number:71", true, { color: "Custom response" });
+		expect(state.items.at(-1)).toMatchObject({
+			kind: "user",
+			turnId: "turn",
+			text: "Question: Which color?\nAnswer: Custom response",
+		});
 		expect(transport.replies).toEqual([
 			{
 				id: 71,
@@ -1433,6 +1549,11 @@ describe("native Codex session lifecycle", () => {
 			params: { threadId: state.threadId, turn: { status: "interrupted" } },
 		});
 		expect(state.status).toBe("idle");
+		expect(sessionEvents.get("a")?.status).toBe("idle");
+		expect(state.error).toBe("Stopped. You can continue below.");
+		manager.setLinkedMode("a", "full-access");
+		expect(sessionEvents.get("a")?.status).toBe("idle");
+		expect(state.permission).toBe("full-access");
 	});
 	test("out-of-order deltas survive completion and a stopped turn never leaves a running tool", async () => {
 		const { manager, transport } = fixture();

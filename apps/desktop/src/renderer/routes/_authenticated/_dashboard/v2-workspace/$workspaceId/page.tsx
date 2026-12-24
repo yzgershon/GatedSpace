@@ -12,11 +12,17 @@ import { useSkinTokens } from "renderer/hooks/useSkinTokens";
 import { useV2AgentConfigs } from "renderer/hooks/useV2AgentConfigs";
 import { useV2UserPreferences } from "renderer/hooks/useV2UserPreferences";
 import { useHotkey } from "renderer/hotkeys";
+import { useDeviceLinks } from "renderer/lib/linked-devices/device-state";
 import { LinkedWorkspaceBar } from "renderer/lib/linked-devices/LinkedWorkspaceBar";
 import {
 	useDesktopLauncher,
 	useDesktopSessionMenu,
 } from "renderer/lib/linked-devices/launch";
+import {
+	movedPaneId,
+	useOpenMoved,
+} from "renderer/lib/linked-devices/move-actions";
+import { showLinkedPreview } from "renderer/lib/linked-devices/previews";
 import { useLinkedHostUrl } from "renderer/lib/linked-devices/store";
 import { nativePresetProvider } from "renderer/lib/preset-icon-key";
 import type { V2TerminalPresetRow } from "renderer/routes/_authenticated/providers/CollectionsProvider/dashboardSidebarLocal";
@@ -276,6 +282,21 @@ function V2WorkspaceContent() {
 	// Only one home at a time, or the presets would render twice.
 	const presetsInHeader = presetsPlacement === "header";
 	const { store } = useV2WorkspacePaneLayout();
+	const destination = useOpenMoved();
+	const movedPane =
+		destination?.workspaceId === workspaceId
+			? movedPaneId(destination, useDeviceLinks.getState())
+			: undefined;
+	const movedTab = useStore(store, (s) =>
+		movedPane ? s.tabs.find((t) => !!t.panes[movedPane])?.id : undefined,
+	);
+	useEffect(() => {
+		if (!movedPane || !movedTab || useOpenMoved.getState() !== destination)
+			return;
+		useOpenMoved.setState(null, true);
+		store.getState().setActiveTab(movedTab);
+		store.getState().setActivePane({ tabId: movedTab, paneId: movedPane });
+	}, [movedPane, movedTab, destination, store]);
 	const mainLayout = useStore(
 		store,
 		(state) => state.tabs.find((tab) => tab.id === state.activeTabId)?.layout,
@@ -311,6 +332,7 @@ function V2WorkspaceContent() {
 		},
 		[workspaceId],
 	);
+	const focusedSession = useStore(store, (s) => s.getActivePane()?.pane.id);
 	const tools = useToolPanels(
 		workspaceId,
 		activeHostUrl,
@@ -325,6 +347,7 @@ function V2WorkspaceContent() {
 				: {};
 		},
 		linkedUrl ? workspace.hostId : undefined,
+		focusedSession,
 	);
 	const toolState = useStore(tools.state);
 	useEffect(() => {
@@ -851,6 +874,9 @@ function V2WorkspaceContent() {
 						open={desktopList}
 						onOpenChange={setDesktopList}
 						onSelect={(ref) => void launchDesktop(ref)}
+						onPreview={(ref, preview) =>
+							showLinkedPreview(tools, workspace.hostId, ref, preview)
+						}
 					/>
 				)}
 				{tabsSlotEl &&

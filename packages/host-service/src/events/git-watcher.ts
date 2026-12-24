@@ -201,7 +201,7 @@ export class GitWatcher {
 			const { stdout } = await execFileAsync(
 				"git",
 				["rev-parse", "--git-dir"],
-				{ cwd: worktreePath },
+				{ cwd: worktreePath, windowsHide: true },
 			);
 			// Relative (`.git`) for a main checkout, absolute for a linked
 			// worktree — including Windows drive paths (`C:/…`), which a

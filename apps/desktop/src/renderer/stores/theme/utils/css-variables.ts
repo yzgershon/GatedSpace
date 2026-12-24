@@ -60,6 +60,10 @@ export function applyUIColors(colors: UIColors): void {
 		const value = colors[key as keyof UIColors];
 		if (value) {
 			root.style.setProperty(cssVar, value);
+		} else {
+			// An optional token absent in the next theme must fall back to its
+			// stylesheet (especially Light), never to a previous theme's ink.
+			root.style.removeProperty(cssVar);
 		}
 	}
 }

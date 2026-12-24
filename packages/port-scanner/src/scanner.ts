@@ -181,6 +181,7 @@ async function getListeningPortsWindows(
 ): Promise<PortInfo[]> {
 	try {
 		const { stdout: output } = await execFileAsync("netstat", ["-ano"], {
+			windowsHide: true,
 			maxBuffer: 10 * 1024 * 1024,
 			timeout: EXEC_TIMEOUT_MS,
 			signal,
@@ -270,7 +271,7 @@ async function getProcessNameWindows(
 		const { stdout: output } = await execFileAsync(
 			"wmic",
 			["process", "where", `processid=${pid}`, "get", "name"],
-			{ timeout: EXEC_TIMEOUT_MS, signal },
+			{ timeout: EXEC_TIMEOUT_MS, signal, windowsHide: true },
 		);
 		const lines = output.trim().split("\n");
 		const secondLine = lines[1];
@@ -283,8 +284,13 @@ async function getProcessNameWindows(
 		try {
 			const { stdout: output } = await execFileAsync(
 				"powershell",
-				["-Command", `(Get-Process -Id ${pid}).ProcessName`],
-				{ timeout: EXEC_TIMEOUT_MS, signal },
+				[
+					"-NoProfile",
+					"-NonInteractive",
+					"-Command",
+					`(Get-Process -Id ${pid}).ProcessName`,
+				],
+				{ timeout: EXEC_TIMEOUT_MS, signal, windowsHide: true },
 			);
 			return output.trim() || "unknown";
 		} catch {}

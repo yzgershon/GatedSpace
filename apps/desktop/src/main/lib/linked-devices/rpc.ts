@@ -1,13 +1,20 @@
 import type { ClientHttp2Session, ServerHttp2Stream } from "node:http2";
 import { type LinkedCall, linkedCallSchema } from "shared/linked-devices";
 import {
+	joinReplies,
+	MAX_SESSION_BYTES,
+	ReplyWriter,
+	SESSION_FORMAT,
+	SESSION_HEADER,
+	sessionResponse,
+} from "./session-frames";
+import {
 	closeStream,
 	MAX_FRAME,
 	readFrames,
 	readRequest,
 	request,
 	respondError,
-	writeFrame,
 } from "./wire";
 
 export interface AgentApi {
@@ -77,8 +84,21 @@ function errorText(error: unknown) {
 		: "The desktop could not handle this request.";
 }
 
-const tooLarge =
+const legacySizeError =
 	"This message is too large for the link. Open it on the desktop.";
+
+function responseError(op: LinkedCall, error: string) {
+	if (error === legacySizeError && sessionResponse(op.path))
+		return "The desktop app cannot transfer this much session history. Update GatedSpace on the desktop, then reconnect.";
+	return error;
+}
+
+function replyHeaders(op: LinkedCall) {
+	return sessionResponse(op.path)
+		? { [SESSION_HEADER]: SESSION_FORMAT }
+		: undefined;
+}
+
 function encodeRequest(op: LinkedCall) {
 	const body = JSON.stringify(op);
 	if (Buffer.byteLength(body) > MAX_FRAME)
@@ -91,49 +111,64 @@ export async function serveRpc(
 	machineId: string,
 	api: AgentApi,
 	observe: boolean,
+	supportsParts = false,
 ) {
 	const raw = await readRequest(stream);
 	if (stream.closed || stream.destroyed) return;
 	const operation = linkedCallSchema.parse(JSON.parse(raw));
 	if (operation.machineId !== machineId) return respondError(stream, 409);
 	stream.respond({ ":status": 200 });
+	const history = sessionResponse(operation.path);
+	const multipart = history && supportsParts;
+	const output = new ReplyWriter(stream, multipart);
+	const limit = multipart ? MAX_SESSION_BYTES : MAX_FRAME;
+	const tooLarge = !history
+		? "The desktop response is too large for this link."
+		: multipart
+			? "This session exceeds the linked history limit. The full conversation is still on the desktop."
+			: "Update GatedSpace on the laptop to load this large session, then reconnect.";
+	const fail = (error: unknown) => {
+		if (output.closed) return;
+		output.write(
+			(observe ? "!" : "") + JSON.stringify({ error: errorText(error) }),
+		);
+		output.end();
+	};
 	try {
 		if (!observe) {
 			const value = await api.call(operation);
 			const response = JSON.stringify({ value });
-			if (Buffer.byteLength(response) > MAX_FRAME) throw new Error(tooLarge);
-			writeFrame(stream, response);
-			stream.end();
+			if (Buffer.byteLength(response) > limit) throw new Error(tooLarge);
+			output.write(response);
+			output.end();
 			return;
 		}
 		const snapshot =
 			operation.path !== "claudeSession.stream" &&
 			operation.path !== "ollama.stream";
 		let previous = "";
+		let lastWrite = Number.NEGATIVE_INFINITY;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let pending: unknown;
 		let stop: (() => void) | undefined;
-		const fail = (error: unknown) => {
-			if (stream.closed || stream.destroyed || stream.writableEnded) return;
-			if (timer) clearTimeout(timer);
-			writeFrame(stream, `!${JSON.stringify({ error: errorText(error) })}`);
-			stream.end();
-		};
 		const flush = () => {
 			timer = undefined;
-			if (stream.closed || stream.destroyed || stream.writableEnded) return;
+			if (output.closed) return;
+			if (output.busy) {
+				output.onIdle = flush;
+				return;
+			}
+			output.onIdle = undefined;
 			try {
 				const current = JSON.stringify({ value: pending });
 				pending = undefined;
 				if (current === previous) return;
-				if (Buffer.byteLength(current) >= MAX_FRAME)
+				if (Buffer.byteLength(current) >= limit)
 					return fail(new Error(tooLarge));
 				const frame = diffFrame(previous, current);
-				writeFrame(
-					stream,
-					Buffer.byteLength(frame) > MAX_FRAME ? `=${current}` : frame,
-				);
+				output.write(Buffer.byteLength(frame) > limit ? `=${current}` : frame);
 				previous = current;
+				lastWrite = performance.now();
 			} catch (err) {
 				fail(err);
 			}
@@ -145,31 +180,31 @@ export async function serveRpc(
 		stop = await api.subscribe(
 			operation,
 			(value) => {
-				if (stream.closed || stream.destroyed || stream.writableEnded) return;
+				if (output.closed) return;
 				if (!snapshot) {
 					try {
 						const frame = `=${JSON.stringify({ value })}`;
-						if (Buffer.byteLength(frame) > MAX_FRAME)
+						if (Buffer.byteLength(frame) > limit)
 							return fail(new Error(tooLarge));
-						writeFrame(stream, frame);
+						output.write(frame);
 					} catch (err) {
 						fail(err);
 					}
 					return;
 				}
 				pending = value;
-				if (!previous) flush();
-				else if (!timer) timer = setTimeout(flush, 85);
+				if (timer || output.onIdle) return;
+				// Send the first update after an idle period (usually the user's
+				// prompt) immediately. Only coalesce a burst of streaming updates.
+				const wait = 85 - (performance.now() - lastWrite);
+				if (wait <= 0) flush();
+				else timer = setTimeout(flush, wait);
 			},
 			fail,
 		);
 		if (stream.closed || stream.destroyed) stop();
 	} catch (error) {
-		writeFrame(
-			stream,
-			(observe ? "!" : "") + JSON.stringify({ error: errorText(error) }),
-		);
-		stream.end();
+		fail(error);
 	}
 }
 
@@ -179,17 +214,22 @@ export function callRemote(
 ): Promise<unknown> {
 	return new Promise((resolve, reject) => {
 		const body = encodeRequest(op);
-		const stream = request(session, "/call");
+		const stream = request(session, "/call", replyHeaders(op));
 		const timeout = setTimeout(() => closeStream(stream), 120_000);
 		stream.once("close", () => {
 			clearTimeout(timeout);
 			reject(new Error(UNCONFIRMED));
 		});
-		readFrames(stream, (text) => {
+		const receive = (text: string) => {
 			const frame = JSON.parse(text);
-			if (typeof frame.error === "string") reject(new Error(frame.error));
+			if (typeof frame.error === "string")
+				reject(new Error(responseError(op, frame.error)));
 			else resolve(frame.value);
-		});
+		};
+		readFrames(
+			stream,
+			sessionResponse(op.path) ? joinReplies(receive) : receive,
+		);
 		stream.end(body);
 	});
 }
@@ -200,18 +240,33 @@ export function observeRemote(
 	onData: (data: unknown) => void,
 	disconnected: (error?: string) => void,
 ) {
-	const stream = request(session, "/observe");
+	let body: string;
+	try {
+		body = encodeRequest(op);
+	} catch (error) {
+		// Report a bad observation after attach has registered its cancel
+		// handle. It must not break catalog updates for all other sessions.
+		queueMicrotask(() => disconnected(errorText(error)));
+		return () => {};
+	}
+	const stream = request(session, "/observe", replyHeaders(op));
+	const history = sessionResponse(op.path);
 	let previous = "";
 	let error: string | undefined;
 	stream.once("close", () => disconnected(error));
-	readFrames(stream, (text) => {
+	const receive = (text: string) => {
 		if (text.startsWith("!")) {
-			error = JSON.parse(text.slice(1)).error;
+			error = responseError(op, JSON.parse(text.slice(1)).error);
 			return;
 		}
 		previous = applyFrame(previous, text);
+		if (
+			Buffer.byteLength(previous) >= (history ? MAX_SESSION_BYTES : MAX_FRAME)
+		)
+			throw new Error("Oversized snapshot update.");
 		onData(JSON.parse(previous).value);
-	});
-	stream.end(JSON.stringify(op));
+	};
+	readFrames(stream, history ? joinReplies(receive) : receive);
+	stream.end(body);
 	return () => closeStream(stream);
 }

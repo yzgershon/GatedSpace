@@ -47,7 +47,15 @@ export function linkedSessionLink<
 				machineId: ref.machineId,
 				path: op.path,
 				requestId: crypto.randomUUID(),
-				input: { ...op.input, key: ref.key, workspaceId: ref.workspaceId },
+				input: {
+					...op.input,
+					key: ref.key,
+					workspaceId: ref.workspaceId,
+					...(op.path === "codexSession.stream" ||
+					op.path === "codexSession.earlier"
+						? { deferDetails: true }
+						: {}),
+				},
 			};
 			return observable((observer) =>
 				next({

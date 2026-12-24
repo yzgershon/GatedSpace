@@ -21,7 +21,9 @@ export function applyBrowserPreview(
 	wc: WebContents,
 	config: BrowserPreviewConfig,
 ) {
-	const size = browserPreviewSize(config.mode, config.orientation);
+	const size = config.viewport
+		? { width: config.viewport.width, height: config.viewport.height }
+		: browserPreviewSize(config.mode, config.orientation);
 	const originalUserAgent = originalUserAgents.get(wc) ?? wc.getUserAgent();
 	originalUserAgents.set(wc, originalUserAgent);
 	wc.setUserAgent(
@@ -34,13 +36,14 @@ export function applyBrowserPreview(
 		previewScales.delete(wc);
 		return;
 	}
-	wc.setZoomFactor(1);
+	if (!config.viewport) wc.setZoomFactor(1);
 	wc.enableDeviceEmulation({
 		screenPosition: config.mode === "galaxy-s24" ? "mobile" : "desktop",
 		screenSize: size,
 		viewPosition: { x: 0, y: 0 },
 		viewSize: size,
-		deviceScaleFactor: config.mode === "galaxy-s24" ? 3 : 0,
+		deviceScaleFactor:
+			config.viewport?.density ?? (config.mode === "galaxy-s24" ? 3 : 0),
 		scale: config.scale,
 	});
 	previewScales.set(wc, config.scale);

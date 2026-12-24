@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type ContinuationState, deviceFeatures } from "./linked-continuation";
 
 export const LINK_PROTOCOL = 1;
 // The portable Link Preview already uses 41823 on the same Tailscale IP.
@@ -19,6 +20,30 @@ export const paneKeySchema = z
 		/^pane-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
 	);
 export const workspaceIdSchema = z.string().regex(/^[a-z0-9_-]{1,90}$/i);
+export const previewIdSchema = z
+	.string()
+	.regex(
+		/^agent-browser-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+	);
+export const previewTabSchema = z.object({
+	tabId: previewIdSchema,
+	title: z.string().max(160),
+	active: z.boolean(),
+	revealId: z.uuid().optional(),
+});
+export type PreviewTab = z.infer<typeof previewTabSchema>;
+export const claudeMode = z.enum([
+	"manual",
+	"acceptEdits",
+	"plan",
+	"bypassPermissions",
+]);
+export const codexMode = z.enum([
+	"default",
+	"plan",
+	"full-access",
+	"read-only",
+]);
 export const sessionRefSchema = z.object({
 	key: paneKeySchema,
 	provider: z.enum(["claude", "codex", "gemini", "ollama"]),
@@ -34,9 +59,9 @@ export const sessionRefSchema = z.object({
 		.optional(),
 	turnId: z.string().max(512).optional(),
 	usageBlocked: z.boolean().optional(),
-	mode: z
-		.enum(["manual", "acceptEdits", "plan", "bypassPermissions"])
-		.optional(),
+	mode: claudeMode.optional(),
+	codexMode: codexMode.optional(),
+	previews: z.array(previewTabSchema).max(16).optional(),
 });
 export type SessionRef = z.infer<typeof sessionRefSchema>;
 export const publishedLayoutSchema = z.object({
@@ -53,6 +78,10 @@ export const hostCatalogSchema = z.object({
 	machineId: z.string().regex(/^[A-Za-z0-9-]{1,48}$/),
 	workspaceReady: z.boolean().optional(),
 	supportsRename: z.boolean().optional(),
+	supportsSessionModes: z.boolean().optional(),
+	supportsPreviews: z.boolean().optional(),
+	supportsPreviewViewport: z.boolean().optional(),
+	continuation: deviceFeatures.optional(),
 	sessions: z.array(sessionRefSchema).max(4096),
 });
 export type HostCatalog = z.infer<typeof hostCatalogSchema>;
@@ -67,6 +96,7 @@ export interface LinkChallenge {
 }
 
 export interface LinkedStatus {
+	continuation?: ContinuationState;
 	self: Computer | null;
 	hosting: boolean;
 	keepAwake: boolean;

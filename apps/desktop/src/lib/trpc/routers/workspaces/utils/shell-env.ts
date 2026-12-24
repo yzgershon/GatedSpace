@@ -223,6 +223,7 @@ export async function execWithShellEnv(
 		// Absolute path, because callers pass `cwd` pointing at a repo the user
 		// cloned rather than wrote, and Windows searches cwd before PATH.
 		return await execFileAsync(resolveBinaryFromPath(cmd, env), args, {
+			windowsHide: true,
 			...options,
 			encoding: "utf8",
 			env,
@@ -257,6 +258,7 @@ export async function execWithShellEnv(
 				: mergedShellEnv;
 
 			const result = await execFileAsync(cmd, args, {
+				windowsHide: true,
 				...options,
 				encoding: "utf8",
 				env: retryEnv,

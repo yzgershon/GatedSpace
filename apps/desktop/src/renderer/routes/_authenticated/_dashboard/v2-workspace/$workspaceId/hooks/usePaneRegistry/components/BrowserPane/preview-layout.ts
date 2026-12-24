@@ -3,6 +3,7 @@ import {
 	type BrowserPreviewOrientation,
 	browserPreviewSize,
 } from "shared/browser-preview";
+import type { PreviewViewport } from "shared/preview-viewport";
 
 export interface PreviewRect {
 	left: number;
@@ -11,17 +12,20 @@ export interface PreviewRect {
 	height: number;
 }
 
-/** Work entirely in host CSS coordinates; Chromium scales the guest, never the webview element. */
+/** Normally Chromium scales the guest. During a linked view, preserve its full
+ * raster for capture and fit only the desktop's copy into its placeholder. */
 export function previewLayout(
 	rect: PreviewRect,
 	clips: PreviewRect[],
 	mode: BrowserPreviewMode,
 	orientation: BrowserPreviewOrientation,
+	viewport?: PreviewViewport,
+	paintScale = 1,
 ) {
-	const size = browserPreviewSize(mode, orientation);
+	const size = viewport ?? browserPreviewSize(mode, orientation);
 	const scale = size
 		? Math.min(
-				1,
+				viewport ? Number.POSITIVE_INFINITY : 1,
 				Math.max(0, rect.width) / size.width,
 				Math.max(0, rect.height) / size.height,
 			)
@@ -39,17 +43,20 @@ export function previewLayout(
 		}),
 		{ left, top, right: left + width, bottom: top + height },
 	);
+	const transform = viewport && scale ? scale / paintScale : 1;
+	const inset = (value: number) => Math.max(0, value) / transform;
 	return {
 		left,
 		top,
 		width,
 		height,
+		transform,
 		scale,
 		visible:
 			width > 1 &&
 			height > 1 &&
 			clip.right > clip.left &&
 			clip.bottom > clip.top,
-		clipPath: `inset(${Math.max(0, clip.top - top)}px ${Math.max(0, left + width - clip.right)}px ${Math.max(0, top + height - clip.bottom)}px ${Math.max(0, clip.left - left)}px)`,
+		clipPath: `inset(${inset(clip.top - top)}px ${inset(left + width - clip.right)}px ${inset(top + height - clip.bottom)}px ${inset(clip.left - left)}px)`,
 	};
 }

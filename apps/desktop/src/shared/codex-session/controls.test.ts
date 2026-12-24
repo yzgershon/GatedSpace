@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
 	defaultCodexEffort,
+	formatCodexCredits,
 	isCodexModelError,
 	mentionedSkills,
 	normalizeCodexLimits,
@@ -86,6 +87,62 @@ test("skills are selected only from enabled workspace discovery, with the real p
 	]);
 	expect(mentionedSkills("$designer $50 $design-other", skills)).toEqual([]);
 });
+test("account credit balance is independent of usage windows and reset credits", () => {
+	const summary = {
+		credits: { hasCredits: true, unlimited: false, balance: "1234.5678901234" },
+	};
+	const limits = normalizeCodexLimits(
+		{
+			rateLimits: summary,
+			rateLimitsByLimitId: {
+				codex: summary,
+				astra: {
+					normalModelSlug: "astra",
+					primary: { usedPercent: 100, windowDurationMins: 300 },
+				},
+			},
+			rateLimitResetCredits: 42,
+		},
+		"astra",
+	);
+	expect(limits.fiveHourPercent).toBe(100);
+	expect(limits.credits).toEqual({ kind: "balance", balance: 1234.5678901234 });
+	expect(formatCodexCredits(limits.credits)).toBe((1234.57).toLocaleString());
+	expect(normalizeCodexLimits({ rateLimits: summary }).credits).toEqual(
+		limits.credits,
+	);
+	expect(
+		normalizeCodexLimits({ rateLimitResetCredits: 42 }).credits,
+	).toBeUndefined();
+});
+
+test("missing, tiny, zero and unlimited balances stay distinct", () => {
+	const show = (balance: unknown, unlimited = false) =>
+		formatCodexCredits(
+			normalizeCodexLimits({ rateLimits: { credits: { balance, unlimited } } })
+				.credits,
+		);
+	expect(show(0)).toBe("0");
+	expect(show("0.000000")).toBe("0");
+	expect(show("0.00032")).toBe(`<${(0.01).toLocaleString()}`);
+	expect(show(null, true)).toBe("Unlimited");
+	for (const balance of [
+		null,
+		undefined,
+		"",
+		" ",
+		"5 USD",
+		-1,
+		"-1",
+		"0xF",
+		true,
+		Infinity,
+		NaN,
+	]) {
+		expect(show(balance)).toBeNull();
+	}
+});
+
 test("usage reads the focused model bucket and never turns unknown into zero", () => {
 	const data = {
 		rateLimits: { primary: { usedPercent: 99, windowDurationMins: 300 } },

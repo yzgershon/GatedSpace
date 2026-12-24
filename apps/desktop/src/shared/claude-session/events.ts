@@ -354,6 +354,7 @@ export interface LocalPermissionsEvent {
 }
 
 export type ClaudeStreamEvent =
+	| { type: "local_model"; model: string }
 	| {
 			type: "local_usage_recovery";
 			recovery: import("../usage-recovery").UsageRecoveryState | null;

@@ -11,6 +11,7 @@ import {
 	WifiOff,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { FolderSyncPanel } from "renderer/lib/linked-devices/FolderSyncPanel";
 import { useDeviceLinks } from "renderer/lib/linked-devices/store";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import type { NearbyComputer } from "shared/linked-devices";
@@ -375,6 +376,9 @@ export function LinkedComputers() {
 					</p>
 				)}
 			</div>
+			{(desktop || client) && (
+				<FolderSyncPanel key={desktop?.cacheId ?? client?.id} />
+			)}
 		</section>
 	);
 }

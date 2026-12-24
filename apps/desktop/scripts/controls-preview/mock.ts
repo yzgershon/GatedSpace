@@ -4,6 +4,10 @@ export function resetReplies(fail = false) {
 	attempts = [];
 	failures = fail ? 1 : 0;
 }
+// TabRail imports session-names, which also handles linked sessions in Electron.
+export async function renameDesktopSession(): Promise<never> {
+	throw new Error("The tab preview has no linked desktop.");
+}
 export const electronTrpcClient = {
 	window: {
 		captureTabThumbnail: {

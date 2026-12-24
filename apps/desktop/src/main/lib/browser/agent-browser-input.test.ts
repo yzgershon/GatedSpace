@@ -51,6 +51,22 @@ test("browser click uses CSS coordinates without focusing the desktop window", a
 	expect(f.detaches()).toBe(1);
 });
 
+test("a linked tab closed during input setup receives no click or key", async () => {
+	const f = fixture();
+	const closed = () => {
+		throw new Error("closed");
+	};
+	await expect(clickBrowserPoint(f.wc, { x: 2, y: 3 }, closed)).rejects.toThrow(
+		"closed",
+	);
+	await expect(pressBrowserKey(f.wc, "Enter", closed)).rejects.toThrow(
+		"closed",
+	);
+	expect(f.events).toEqual([]);
+	expect(f.commands.some((c) => c.method.startsWith("Input."))).toBe(false);
+	expect(f.detaches()).toBe(2);
+});
+
 test("input retains an already attached debugger", async () => {
 	const f = fixture(true);
 	await pressBrowserKey(f.wc, "Enter");

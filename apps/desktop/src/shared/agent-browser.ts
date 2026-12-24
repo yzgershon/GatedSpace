@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isLocalPreviewUrl } from "./local-preview";
+import type { PreviewViewport } from "./preview-viewport";
 
 export interface BrowserPanelRequest {
 	requestId: string;
@@ -7,6 +8,9 @@ export interface BrowserPanelRequest {
 	sessionKey: string;
 	knownPaneIds: string[];
 	action: "open" | "list" | "select" | "prepare";
+	/** Only a paired viewer can request a short background paint lease. */
+	mirroring?: boolean;
+	viewport?: PreviewViewport;
 	paneId?: string;
 	url?: string;
 }

@@ -5,11 +5,17 @@ import type {
 	CodexTurn,
 } from "shared/codex-session/types";
 
+// Group only adjacent work. A steer, an answer to a question, or a final
+// response is a boundary even when Codex keeps the same turn ID.
+type TranscriptBlock =
+	| { kind: "message"; item: CodexItem }
+	| { kind: "work"; items: CodexItem[] };
+
 export interface TranscriptTurn {
 	id: string;
-	users: CodexItem[];
+	blocks: TranscriptBlock[];
+	/** The whole turn still owns exactly one review and one live clock. */
 	work: CodexItem[];
-	answers: CodexItem[];
 	timing?: CodexTurn;
 	active: boolean;
 }
@@ -22,9 +28,8 @@ export function transcriptTurns(state?: CodexSessionState): TranscriptTurn[] {
 		if (!turn) {
 			turn = {
 				id,
-				users: [],
+				blocks: [],
 				work: [],
-				answers: [],
 				timing: state?.turns?.find((t) => t.id === id),
 				active: false,
 			};
@@ -37,11 +42,18 @@ export function transcriptTurns(state?: CodexSessionState): TranscriptTurn[] {
 			item.turnId ||
 				(item.id.startsWith("local-user-") ? "pending" : `history-${item.id}`),
 		);
-		if (item.kind === "user") turn.users.push(item);
-		else if (item.kind === "assistant" && item.phase !== "commentary")
-			turn.answers.push(item);
-		else if (!(item.activityType === "reasoning" && !item.text.trim()))
-			turn.work.push(item);
+		if (
+			item.kind === "user" ||
+			(item.kind === "assistant" && item.phase !== "commentary")
+		) {
+			turn.blocks.push({ kind: "message", item });
+			continue;
+		}
+		if (item.activityType === "reasoning" && !item.text.trim()) continue;
+		turn.work.push(item);
+		const previous = turn.blocks.at(-1);
+		if (previous?.kind === "work") previous.items.push(item);
+		else turn.blocks.push({ kind: "work", items: [item] });
 	}
 	if (state.status === "working") {
 		const pending = turns.get("pending");
@@ -91,7 +103,12 @@ export function activeWorkLabel(turn: TranscriptTurn): string {
 				return "Working";
 		}
 	}
-	return turn.answers.some((item) => item.status === "inProgress")
+	return turn.blocks.some(
+		(block) =>
+			block.kind === "message" &&
+			block.item.kind === "assistant" &&
+			block.item.status === "inProgress",
+	)
 		? "Writing response"
 		: "Thinking";
 }

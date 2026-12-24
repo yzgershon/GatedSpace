@@ -15,6 +15,11 @@ await build({
 	plugins: [react(), tailwindcss()],
 	resolve: {
 		alias: {
+			// Keep the real linked menu, replace only its Electron action.
+			"./rename-actions": resolve(
+				desktop,
+				"scripts/compact-workspaces-check/rename.ts",
+			),
 			renderer: resolve(desktop, "src/renderer"),
 			shared: resolve(desktop, "src/shared"),
 		},

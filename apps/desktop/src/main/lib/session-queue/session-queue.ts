@@ -9,6 +9,7 @@ import type {
 	QueuedPrompt,
 	SessionQueueState,
 } from "../../../shared/session-queue";
+import { assertCanWrite } from "../linked-devices/continuation/write-guard";
 import type { SessionEvents } from "../notifications/session-events";
 
 type SavedQueues = Record<string, SessionQueueState>;
@@ -102,6 +103,7 @@ export class SessionQueue extends EventEmitter {
 	}
 	enqueue(key: string, prompt: QueuedPrompt) {
 		const session = this.events.get(key);
+		assertCanWrite(key, session?.provider, session?.sessionId);
 		if (!session || session.provider !== prompt.provider)
 			throw new Error("Open this session before queuing a message.");
 		if (!prompt.text.trim() && !prompt.images?.length)

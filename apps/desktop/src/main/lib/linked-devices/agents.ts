@@ -6,6 +6,7 @@ import { createGeminiSessionRouter } from "lib/trpc/routers/gemini-session";
 import { createOllamaRouter } from "lib/trpc/routers/ollama";
 import { createSessionQueueRouter } from "lib/trpc/routers/session-queue";
 import type { ClaudeStreamEvent } from "shared/claude-session/events";
+import { DEFAULT_CLAUDE_MODEL } from "shared/claude-session/models";
 import {
 	historyBeforeLive,
 	type LinkedClaudeReplay,
@@ -18,8 +19,16 @@ import {
 	sessionRefSchema,
 	workspaceIdSchema,
 } from "shared/linked-devices";
+import {
+	codexModeOf,
+	fullAccess,
+	modeRequest,
+	resolveModeTarget,
+} from "shared/linked-mode";
 import { resolveSessionName } from "shared/session-names";
 import { z } from "zod";
+import { agentBrowserService } from "../browser/agent-browser-service";
+import { browserManager } from "../browser/browser-manager";
 import { getSessionCost } from "../claude-session/cost-store";
 import { claudeSessionManager as claude } from "../claude-session/session-manager";
 import { loadSessionTranscript } from "../claude-session/transcript";
@@ -32,6 +41,7 @@ import { sessionEvents } from "../notifications/session-events";
 import { sessionNames } from "../session-names";
 import { authorize, resolveSessionRename, SingleDelivery } from "./access";
 import type { HostApi } from "./host";
+import { PreviewRelay } from "./previews";
 
 const openInput = z
 	.object({
@@ -62,6 +72,22 @@ export function createDesktopAgents(changed: () => void) {
 	const machineId = getHostId();
 	const native = callers();
 	const deliveries = new SingleDelivery();
+	// Scroll bursts must never evict or crowd out real session actions.
+	const previewActions = new SingleDelivery(3072);
+	const previews = new PreviewRelay(
+		(key) => {
+			// A frame needs two identity checks. Don't rebuild the whole
+			// session list or look up display names at the frame rate.
+			const pane = panes.get(key);
+			if (!pane?.previews?.length) return;
+			const ref = awaitingLayout.get(key) ?? pane;
+			const binding = currentBinding(ref, sessionEvents.get(key));
+			if (!binding) return;
+			return { ...ref, sessionId: binding.sessionId, previews: pane.previews };
+		},
+		agentBrowserService,
+		(id) => browserManager.getWebContents(id),
+	);
 	const awaitingLayout = new Map<string, SessionRef>();
 	const openedFromLaptop = new Set<string>();
 	let organization: string | null = null;
@@ -71,6 +97,29 @@ export function createDesktopAgents(changed: () => void) {
 	const notify = () => {
 		for (const listener of listeners) listener();
 	};
+
+	function currentBinding(
+		ref: SessionRef,
+		row: ReturnType<typeof sessionEvents.get>,
+	) {
+		if (!organization || !workspaceIds.has(ref.workspaceId)) return;
+		if (
+			row &&
+			(row.provider !== ref.provider ||
+				(row.workspaceId && row.workspaceId !== ref.workspaceId))
+		)
+			return;
+		const codexState =
+			ref.provider === "codex" ? codex.get(ref.key) : undefined;
+		const claudeState =
+			ref.provider === "claude" ? claude.getAttachment(ref.key) : undefined;
+		const sessionId =
+			codexState?.threadId ||
+			claudeState?.sessionId ||
+			row?.sessionId ||
+			ref.sessionId;
+		return { codexState, claudeState, sessionId };
+	}
 
 	function getSessions() {
 		const refs = new Map([...panes, ...awaitingLayout]);
@@ -86,26 +135,12 @@ export function createDesktopAgents(changed: () => void) {
 			});
 			if (parsed.success) refs.set(row.key, parsed.data);
 		}
-		const claudes = new Map(claude.listSessions().map((s) => [s.key, s]));
 		const result = new Map<string, SessionRef>();
 		for (const ref of refs.values()) {
-			if (!organization || !workspaceIds.has(ref.workspaceId)) continue;
 			const row = live.get(ref.key);
-			if (
-				row &&
-				(row.provider !== ref.provider ||
-					(row.workspaceId && row.workspaceId !== ref.workspaceId))
-			)
-				continue;
-			const codexState =
-				ref.provider === "codex" ? codex.get(ref.key) : undefined;
-			const claudeState =
-				ref.provider === "claude" ? claudes.get(ref.key) : undefined;
-			const sessionId =
-				codexState?.threadId ||
-				claudeState?.sessionId ||
-				row?.sessionId ||
-				ref.sessionId;
+			const binding = currentBinding(ref, row);
+			if (!binding) continue;
+			const { codexState, claudeState, sessionId } = binding;
 			const nameRef = {
 				provider: ref.provider,
 				key: ref.key,
@@ -118,13 +153,15 @@ export function createDesktopAgents(changed: () => void) {
 				!!row || !!codexState || !!claudeState || ref.provider === "ollama";
 			const slot = sessionRefSchema.safeParse({
 				...ref,
+				previews: panes.get(ref.key)?.previews,
 				manualTitle: manualTitle || undefined,
 				title: (label || row?.title || codexState?.title || ref.title).slice(
 					0,
 					256,
 				),
 				sessionId,
-				mode: claudeState ? claude.getSessionMode(ref.key) : undefined,
+				mode: claudeState ? (claudeState.mode ?? "manual") : undefined,
+				codexMode: codexState ? codexModeOf(codexState) : undefined,
 				status: active ? (row?.status ?? "idle") : "dormant",
 				turnId: row?.turnId,
 				usageBlocked: row?.usageBlocked,
@@ -187,6 +224,7 @@ export function createDesktopAgents(changed: () => void) {
 						workspaceId,
 						configDir: resolveActiveConfigDir(),
 						permissionMode: "manual",
+						model: DEFAULT_CLAUDE_MODEL,
 						resumeSessionId,
 					},
 					true,
@@ -235,16 +273,19 @@ export function createDesktopAgents(changed: () => void) {
 		if (ref.provider === "codex") {
 			const state = codex.get(key);
 			if (!state) throw new Error("Codex is still starting on the desktop.");
-			const permission = state.permission ?? "default";
+			const currentMode = {
+				permission: state.permission ?? "default",
+				plan: !!state.plan,
+			};
 			if (op.path === "codexSession.skills") input.cwd = state.cwd;
-			if (op.path === "codexSession.send") input.permission = permission;
+			if (op.path === "codexSession.send") Object.assign(input, currentMode);
 			if (input.preferences)
 				input.preferences = {
 					...rawInput.parse(input.preferences),
-					permission,
+					...currentMode,
 				};
 			if (input.prompt)
-				input.prompt = { ...rawInput.parse(input.prompt), permission };
+				input.prompt = { ...rawInput.parse(input.prompt), ...currentMode };
 			if ((method === "send" || method === "steer") && state.approvals.length)
 				throw new Error(
 					"Answer the open approval or question before continuing.",
@@ -275,6 +316,9 @@ export function createDesktopAgents(changed: () => void) {
 			machineId,
 			workspaceReady: !!organization,
 			supportsRename: true,
+			supportsSessionModes: true,
+			supportsPreviews: true,
+			supportsPreviewViewport: true,
 			sessions: [...getSessions().values()],
 		}),
 		incoming: () => [...awaitingLayout.values()],
@@ -291,9 +335,38 @@ export function createDesktopAgents(changed: () => void) {
 			};
 		},
 		agents: {
-			call: (op) =>
-				deliveries.invoke(op, async () => {
+			call: (op) => {
+				if (op.path === "linkedPreview.frame") return previews.frame(op.input);
+				if (op.path === "linkedPreview.action")
+					return previewActions.invoke(op, () => previews.act(op.input));
+				return deliveries.invoke(op, async () => {
 					if (op.path === "linkedSession.open") return open(op.input);
+					if (op.path === "linkedSession.mode") {
+						const { request, confirmed } = z
+							.object({
+								request: modeRequest,
+								confirmed: z.boolean(),
+							})
+							.strict()
+							.parse(op.input);
+						const { key, mode } = request;
+						resolveModeTarget(request, getSessions().get(key));
+						if (fullAccess(mode) && !confirmed)
+							throw new Error(
+								"Confirm Full access on the paired computer first.",
+							);
+						if ((await native.sessionQueue.get({ key })).entries.length)
+							throw new Error(
+								"Finish or remove queued messages before changing permissions.",
+							);
+						// Revalidate after the asynchronous queue read, then apply without yielding.
+						resolveModeTarget(request, getSessions().get(key));
+						if (request.provider === "codex")
+							codex.setLinkedMode(key, request.mode);
+						else claude.setLinkedMode(key, request.mode);
+						notify();
+						return { mode };
+					}
 					if (op.path === "linkedSession.rename") {
 						const { ref, title } = resolveSessionRename(
 							op.input,
@@ -303,7 +376,8 @@ export function createDesktopAgents(changed: () => void) {
 						return { ok: true };
 					}
 					return resolve(op, false)();
-				}),
+				});
+			},
 			async subscribe(op, listener, onError) {
 				const invoke = resolve(op, true);
 				if (op.path === "claudeSession.stream") {
@@ -332,8 +406,10 @@ export function createDesktopAgents(changed: () => void) {
 					listener(replay);
 					const handler = (event: ClaudeStreamEvent) => listener(event);
 					claude.on(`event:${key}`, handler);
+					claude.on(`mode:${key}`, handler);
 					return () => {
 						claude.off(`event:${key}`, handler);
+						claude.off(`mode:${key}`, handler);
 					};
 				}
 				const observable = (await invoke()) as {
@@ -352,6 +428,27 @@ export function createDesktopAgents(changed: () => void) {
 	};
 	return {
 		api,
+		sessions: getSessions,
+		workspaces: () =>
+			organization
+				? listBridgeWorkspaceTargets(organization).filter((item) =>
+						workspaceIds.has(item.id),
+					)
+				: [],
+		queued: async (key: string) =>
+			(await native.sessionQueue.get({ key })).entries.length > 0,
+		notify,
+		adopt(ref: SessionRef) {
+			if (!panes.has(ref.key)) awaitingLayout.set(ref.key, ref);
+			openedFromLaptop.add(ref.key);
+			if (ref.title)
+				sessionNames.rename(
+					{ key: ref.key, provider: ref.provider, id: ref.sessionId },
+					ref.title,
+				);
+			changed();
+			notify();
+		},
 		dispose() {
 			sessionEvents.off("bound", onBinding);
 			organization = null;

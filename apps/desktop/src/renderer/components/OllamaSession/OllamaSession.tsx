@@ -5,7 +5,9 @@ import { AttachmentStrip } from "renderer/components/SessionComposerControls/Att
 import { ComposerImage } from "renderer/components/SessionComposerControls/ComposerImage";
 import { FlowMicrophone } from "renderer/components/SessionComposerControls/FlowMicrophone/FlowMicrophone";
 import { GrowingTextarea } from "renderer/components/SessionComposerControls/GrowingTextarea";
+import { createLinkedOutbox } from "renderer/components/SessionComposerControls/linked-delivery";
 import { useComposerFileDrop } from "renderer/components/SessionComposerControls/useComposerFileDrop";
+import { useLinkedDelivery } from "renderer/components/SessionComposerControls/useLinkedDelivery";
 import { ConversationMessage } from "renderer/components/SessionConversation/ConversationMessage";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
@@ -30,6 +32,7 @@ interface Draft {
 	images: DraftImage[];
 }
 const drafts = new Map<string, Draft>();
+const linkedOutbox = createLinkedOutbox<DraftImage>();
 export function disposeOllamaPane(key: string) {
 	drafts.delete(key);
 	if (linkedPane(key)) return Promise.resolve();
@@ -48,7 +51,7 @@ export function OllamaSession({
 	const [downloads, setDownloads] = useState<OllamaDownload[]>([]);
 	const [error, setError] = useState("");
 	const [connectionError, setConnectionError] = useState("");
-	const [pending, setPending] = useState(false);
+	const [submitting, setPending] = useState(false);
 	const [preparing, setPreparing] = useState(false);
 	const [draft, setDraft] = useState(() => drafts.get(paneId)?.text ?? "");
 	const [images, setImages] = useState<DraftImage[]>(
@@ -142,6 +145,18 @@ export function OllamaSession({
 		}
 	}
 	const drop = useComposerFileDrop(attach);
+	const delivery = useLinkedDelivery(linkedOutbox, {
+		key: paneId,
+		draft: { text: draft, images },
+		write: (next) => {
+			drafts.set(paneId, next);
+			setDraft(next.text);
+			setImages(next.images);
+		},
+		messageId: chat?.messages.findLast((item) => item.role === "user")?.id,
+		onError: setError,
+	});
+	const pending = submitting || delivery.blocked;
 	const canSend =
 		online &&
 		Boolean(
@@ -160,12 +175,16 @@ export function OllamaSession({
 		setError("");
 		pinned.current = true;
 		try {
-			await api.send.mutate({
-				key: paneId,
-				model: model.name,
-				text: draft,
-				images,
-			});
+			const dispatch = () =>
+				api.send.mutate({
+					key: paneId,
+					model: model.name,
+					text: draft,
+					images,
+				});
+			if (delivery.submit) {
+				if (!(await delivery.submit(dispatch))) return;
+			} else await dispatch();
 			onUpdate({
 				model: model.name,
 				...(!data.title
@@ -178,6 +197,7 @@ export function OllamaSession({
 						}
 					: {}),
 			});
+			if (delivery.submit) return;
 			setDraft((v) => (v === draft ? "" : v));
 			setImages((prev) => prev.filter((i) => !images.includes(i)));
 		} catch (e) {
@@ -282,6 +302,7 @@ export function OllamaSession({
 				</div>
 			</div>
 			<div className="session-composer-area">
+				{delivery.feedback}
 				{models.isError && (
 					<div className="ollama-connection">
 						<output className="select-text cursor-text">

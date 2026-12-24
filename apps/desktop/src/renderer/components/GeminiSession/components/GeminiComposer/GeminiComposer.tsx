@@ -4,13 +4,17 @@ import { AttachmentStrip } from "renderer/components/SessionComposerControls/Att
 import { ComposerImage } from "renderer/components/SessionComposerControls/ComposerImage";
 import { FlowMicrophone } from "renderer/components/SessionComposerControls/FlowMicrophone/FlowMicrophone";
 import { GrowingTextarea } from "renderer/components/SessionComposerControls/GrowingTextarea";
+import { createLinkedOutbox } from "renderer/components/SessionComposerControls/linked-delivery";
 import { SessionComposerButtons } from "renderer/components/SessionComposerControls/SessionComposerButtons/SessionComposerButtons";
 import { useComposerFileDrop } from "renderer/components/SessionComposerControls/useComposerFileDrop";
+import { useLinkedDelivery } from "renderer/components/SessionComposerControls/useLinkedDelivery";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { prepareImage } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/hooks/usePaneRegistry/components/ClaudeSessionPane/composer-images";
 import type { GeminiImage, GeminiSessionSnapshot } from "shared/gemini-session";
 import { IMAGE_LIMIT_MESSAGE, MAX_CHAT_IMAGES } from "shared/image-attachments";
 import { geminiDrafts } from "../../pane-state";
+
+const linkedOutbox = createLinkedOutbox<GeminiImage>();
 
 export function GeminiComposer({
 	paneId,
@@ -42,7 +46,19 @@ export function GeminiComposer({
 				["thought_level", "thinking_level"].includes(control.id)),
 	);
 	const picker = useRef<HTMLInputElement>(null);
-	const [pending, setPending] = useState(false);
+	const [submitting, setPending] = useState(false);
+	const delivery = useLinkedDelivery(linkedOutbox, {
+		key: paneId,
+		draft: { text: draft, images },
+		write: (next) => {
+			geminiDrafts.set(paneId, next);
+			setDraft(next.text);
+			setImages(next.images);
+		},
+		messageId: session.items.findLast((item) => item.kind === "user")?.id,
+		onError,
+	});
+	const pending = submitting || delivery.blocked;
 	const [preparing, setPreparing] = useState(false);
 	const preparingRef = useRef(false);
 	const [changing, setChanging] = useState(false);
@@ -88,11 +104,18 @@ export function GeminiComposer({
 		setPending(true);
 		onError("");
 		try {
-			await electronTrpcClient.geminiSession.send.mutate({
-				key: paneId,
-				text: draft.trim(),
-				images,
-			});
+			const dispatch = () =>
+				electronTrpcClient.geminiSession.send.mutate({
+					key: paneId,
+					text: draft.trim(),
+					images,
+				});
+			if (delivery.submit) {
+				onSend();
+				await delivery.submit(dispatch);
+				return;
+			}
+			await dispatch();
 			setDraft((current) => (current === draft ? "" : current));
 			setImages((current) =>
 				current.filter((image) => !images.includes(image)),
@@ -121,6 +144,7 @@ export function GeminiComposer({
 	}
 	return (
 		<div className="session-composer-area">
+			{delivery.feedback}
 			<div
 				className="session-composer"
 				data-dragging={drop.dragging}

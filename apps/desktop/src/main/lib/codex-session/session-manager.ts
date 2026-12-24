@@ -13,6 +13,10 @@ import {
 } from "../../../shared/codex-session/controls";
 import { questionChoices } from "../../../shared/codex-session/question-choices";
 import {
+	dismissedQuestions,
+	formatQuestionReply,
+} from "../../../shared/codex-session/question-reply";
+import {
 	type CodexItem,
 	type CodexModel,
 	type CodexPermission,
@@ -42,6 +46,7 @@ import {
 } from "../browser/agent-browser-service";
 import { computerUseService } from "../computer-use/service";
 import { computerUseInstructions } from "../computer-use/tools";
+import { assertCanWrite } from "../linked-devices/continuation/write-guard";
 import { sessionEvents } from "../notifications/session-events";
 import { sessionNames, sessionNamingInstructions } from "../session-names";
 import type { SessionNameStore } from "../session-names/store";
@@ -61,6 +66,8 @@ export interface StartCodexSession {
 	forkSession?: boolean;
 	accountId?: string;
 }
+
+const STOPPED_NOTICE = "Stopped. You can continue below.";
 
 export class CodexSessionManager extends EventEmitter {
 	readonly usageRecovery = new UsageRecovery({
@@ -310,6 +317,29 @@ export class CodexSessionManager extends EventEmitter {
 		return this.sessions.get(key);
 	}
 
+	setLinkedMode(
+		key: string,
+		mode: NonNullable<CodexSessionState["permission"]> | "plan",
+	) {
+		const state = this.require(key);
+		assertCanWrite(key, "codex", state.threadId);
+		if (
+			state.status !== "idle" ||
+			!state.threadId ||
+			state.approvals.length ||
+			this.turnStarts.has(key) ||
+			this.usageRecovery.get(key)?.autoContinue ||
+			this.usageRecovery.isContinuing(key)
+		)
+			throw new Error(
+				"Wait for Codex to be idle and answer pending requests first.",
+			);
+		state.plan = mode === "plan";
+		state.permission = mode === "plan" ? "default" : mode;
+		state.linkedModeChange = randomUUID();
+		this.publish(state);
+	}
+
 	setRecoveryPreferences(
 		key: string,
 		preferences?: Partial<
@@ -350,7 +380,10 @@ export class CodexSessionManager extends EventEmitter {
 		if (state.approvals.length) sessionEvents.status(state.key, "attention");
 		else if (state.status === "working")
 			sessionEvents.status(state.key, "working");
-		else if (state.error) sessionEvents.status(state.key, "error");
+		// A stopped turn keeps its explanation in the transcript. The session
+		// is idle and can accept permission changes or another message.
+		else if (state.error && state.error !== STOPPED_NOTICE)
+			sessionEvents.status(state.key, "error");
 		else if (
 			state.status === "idle" &&
 			sessionEvents.get(state.key)?.status !== "completed"
@@ -851,6 +884,7 @@ export class CodexSessionManager extends EventEmitter {
 	}) {
 		if (input.steerIfWorking) await this.turnStarts.get(input.key);
 		const state = this.require(input.key);
+		assertCanWrite(input.key, "codex", state.threadId);
 		if (
 			input.canSend &&
 			(state.status !== "idle" || state.approvals.length || !input.canSend())
@@ -982,6 +1016,7 @@ export class CodexSessionManager extends EventEmitter {
 	async steer(input: { key: string; text: string; images?: string[] }) {
 		await this.turnStarts.get(input.key);
 		const state = this.require(input.key);
+		assertCanWrite(input.key, "codex", state.threadId);
 		z.array(chatImageUrlSchema)
 			.max(MAX_CHAT_IMAGES)
 			.parse(input.images ?? []);
@@ -1037,6 +1072,7 @@ export class CodexSessionManager extends EventEmitter {
 	}
 	async command(key: string, command: "review" | "compact", args?: string) {
 		const state = this.require(key);
+		assertCanWrite(key, "codex", state.threadId);
 		if (state.status !== "idle")
 			throw new Error("Wait for Codex to finish before running this command.");
 		state.status = "working";
@@ -1135,9 +1171,7 @@ export class CodexSessionManager extends EventEmitter {
 			state.error =
 				text(record(turn.error).message) ||
 				(state.usageLimit ? state.error : null) ||
-				(turn.status === "interrupted"
-					? "Stopped. You can continue below."
-					: null);
+				(turn.status === "interrupted" ? STOPPED_NOTICE : null);
 			state.approvals = state.approvals.filter(
 				(approval) => approval.isBlocking === false,
 			);
@@ -1522,16 +1556,31 @@ export class CodexSessionManager extends EventEmitter {
 		this.answering.add(id);
 		const card = state.approvals.find((a) => a.id === id);
 		const message =
-			messageOverride ??
-			card?.questions
-				.map((q) => `Question: ${q.question}\nAnswer: ${answers[q.id]}`)
-				.join("\n\n") ??
-			"";
+			messageOverride ?? formatQuestionReply(card?.questions ?? [], answers);
 		const input = [{ type: "text", text: message, text_elements: [] }];
+		// A question can steer a running turn or start the next one. Insert
+		// once before either RPC so an early echo reconciles in the same slot.
+		const reply: CodexItem | undefined =
+			card && !card.questions.some((q) => q.secret)
+				? {
+						id: `local-user-${randomUUID()}`,
+						turnId: "",
+						kind: "user",
+						title: "Question reply",
+						text: message,
+						startedAt: Date.now(),
+						pendingQuestionId: id,
+					}
+				: undefined;
 		try {
 			await this.turnStarts.get(state.key);
+			if (reply) {
+				reply.turnId = state.turnId ?? "";
+				state.items.push(reply);
+			}
 			let delivered = false;
 			if (state.status === "working" && state.turnId) {
+				if (reply) this.publish(state);
 				try {
 					await this.connection(state.threadId).request("turn/steer", {
 						threadId: state.threadId,
@@ -1553,6 +1602,7 @@ export class CodexSessionManager extends EventEmitter {
 				const previousStatus = state.status;
 				if (previousStatus !== "idle")
 					throw new Error("Reconnect the session before sending your answer.");
+				if (reply) reply.turnId = "";
 				state.status = "working";
 				sessionEvents.work(state.key, "starting");
 				state.workingSince = Date.now();
@@ -1568,10 +1618,14 @@ export class CodexSessionManager extends EventEmitter {
 					);
 					this.turnStarts.set(state.key, started);
 					const result = record(await started);
+					const startedId = text(record(result.turn).id);
 					if (state.status === "working")
-						state.turnId = text(record(result.turn).id) || state.turnId;
+						state.turnId = startedId || state.turnId;
 					if (state.turnId) sessionEvents.bindTurn(state.key, state.turnId);
 					this.rememberTurn(state, result.turn, "inProgress");
+					if (reply) reply.turnId ||= startedId || state.turnId || "";
+					for (const item of list(record(result.turn).items))
+						this.upsert(state, item, startedId || state.turnId || "");
 				} catch (error) {
 					state.status = previousStatus;
 					state.workingSince = undefined;
@@ -1580,8 +1634,12 @@ export class CodexSessionManager extends EventEmitter {
 					this.turnStarts.delete(state.key);
 				}
 			}
+			if (reply) delete reply.pendingQuestionId;
 			this.requests.delete(id);
 			state.approvals = state.approvals.filter((a) => a.id !== id);
+		} catch (error) {
+			if (reply) state.items = state.items.filter((item) => item !== reply);
+			throw error;
 		} finally {
 			this.answering.delete(id);
 			this.publish(state);
@@ -1659,7 +1717,8 @@ export class CodexSessionManager extends EventEmitter {
 					state,
 					id,
 					{},
-					`The user dismissed these questions without answering. This is not approval; do not assume an answer.\n${approval?.questions.map((q) => q.question).join("\n") ?? ""}`,
+					dismissedQuestions +
+						(approval?.questions.map((q) => q.question).join("\n") ?? ""),
 				);
 			this.dismissQuestions(state, [id]);
 			return;
@@ -1690,6 +1749,23 @@ export class CodexSessionManager extends EventEmitter {
 			pending.id,
 			result,
 		);
+		// Native input requests resolve by RPC without a user-message echo.
+		// Permission forms and secret answers must never enter the transcript.
+		if (
+			allow &&
+			approval &&
+			isCodexUserQuestion(approval) &&
+			!approval.questions.some((q) => q.secret)
+		) {
+			state.items.push({
+				id: `local-reply-${randomUUID()}`,
+				turnId: state.turnId || approval.turnId || "",
+				kind: "user",
+				title: "Question reply",
+				text: formatQuestionReply(approval.questions, answers ?? {}),
+				startedAt: Date.now(),
+			});
+		}
 		this.requests.delete(id);
 		state.approvals = state.approvals.filter((a) => a.id !== id);
 		this.publish(state);

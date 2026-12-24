@@ -1,5 +1,11 @@
 import type { ClaudeStreamEvent } from "./claude-session/events";
 
+/** Process preferences are not chat entries and must never enter the transcript. */
+export interface LinkedClaudeMode {
+	type: "linked_mode";
+	mode: NonNullable<LinkedClaudeReplay["mode"]>;
+}
+
 export interface LinkedClaudeReplay {
 	type: "linked_replay";
 	past: ClaudeStreamEvent[];

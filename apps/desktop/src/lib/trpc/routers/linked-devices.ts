@@ -1,27 +1,43 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { observable } from "@trpc/server/observable";
 import {
 	app,
+	BrowserWindow,
+	dialog,
 	powerMonitor,
 	powerSaveBlocker,
 	safeStorage,
 	session,
+	shell,
 } from "electron";
 import { SUPERSET_HOME_DIR } from "main/lib/app-environment";
 import { SyncVault } from "main/lib/continuity/vault";
 import { createDesktopAgents } from "main/lib/linked-devices/agents";
 import type { LinkedEvent } from "main/lib/linked-devices/client";
+import {
+	internalRoutes,
+	LinkedContinuation,
+} from "main/lib/linked-devices/continuation/coordinator";
+import { nativeBridge } from "main/lib/linked-devices/continuation/native";
 import { emptyProfile, profileSchema } from "main/lib/linked-devices/identity";
 import { DeviceLinks } from "main/lib/linked-devices/service";
 import { APP_SESSION_PARTITION } from "main/lib/permissions-policy/permissions-policy";
 import {
+	inspectRequest,
+	moveRequest,
+	previewConflict,
+	syncCommand,
+} from "shared/linked-continuation";
+import {
 	type LinkedStatus,
 	linkedCallSchema,
 	type PublishedLayout,
+	paneKeySchema,
 	publishedLayoutSchema,
 } from "shared/linked-devices";
+import { fullAccess, modeRequest, resolveModeTarget } from "shared/linked-mode";
 import { z } from "zod";
 import { publicProcedure, router } from "..";
 
@@ -40,10 +56,31 @@ function createLinkService(organizationId: string) {
 		? vault.readDocument(file, profileSchema, emptyProfile)
 		: emptyProfile;
 	const agents = createDesktopAgents(() => links.layoutChanged());
-	const links = new DeviceLinks({
+	const links: DeviceLinks = new DeviceLinks({
 		profile,
 		save: (data) => vault.writeDocument(file, data),
-		api: agents.api,
+		api: {
+			...agents.api,
+			catalog: () => ({
+				...agents.api.catalog(),
+				continuation: continuation.features,
+			}),
+			agents: {
+				...agents.api.agents,
+				call: (op) =>
+					internalRoutes.has(op.path)
+						? continuation.receive(op)
+						: agents.api.agents.call(op),
+			},
+		},
+	});
+	const continuation: LinkedContinuation = new LinkedContinuation({
+		links,
+		vault,
+		workspaces: agents.workspaces,
+		sessions: agents.sessions,
+		notify: agents.notify,
+		native: nativeBridge(agents),
 	});
 	// Keep the display free to sleep. Do not touch Windows power settings,
 	// and never acquire a blocker on a client-only laptop or on battery.
@@ -76,6 +113,7 @@ function createLinkService(organizationId: string) {
 		powerMonitor.off("on-ac", syncPower);
 		offPower();
 		release();
+		continuation.dispose();
 		links.dispose();
 		agents.dispose();
 	};
@@ -84,6 +122,11 @@ function createLinkService(organizationId: string) {
 	void links.start();
 	return {
 		links,
+		continuation,
+		status: (): LinkedStatus => ({
+			...links.status,
+			continuation: continuation.status,
+		}),
 		organizationId,
 		dispose,
 		watchers: 0,
@@ -92,6 +135,7 @@ function createLinkService(organizationId: string) {
 				throw new Error("The active organization has changed.");
 			if (!layout.organizationId) links.workspaceUnavailable();
 			agents.publish(layout);
+			continuation.publish(layout);
 		},
 	};
 }
@@ -103,7 +147,34 @@ function service() {
 
 export function createLinkedDevicesRouter() {
 	return router({
-		status: publicProcedure.query(() => service().links.status),
+		status: publicProcedure.query(() => service().status()),
+		moveSource: publicProcedure
+			.input(z.string().min(1).max(512))
+			.query(({ input }) => service().continuation.describe(input)),
+		continueOn: publicProcedure
+			.input(moveRequest)
+			.mutation(({ input }) => service().continuation.move(input)),
+		requestLaptop: publicProcedure
+			.input(paneKeySchema)
+			.mutation(({ input }) => service().continuation.requestLaptop(input)),
+		folderSync: publicProcedure
+			.input(syncCommand)
+			.mutation(({ input }) => service().continuation.folders(input)),
+		comparison: publicProcedure
+			.input(inspectRequest)
+			.query(({ input }) => service().continuation.inspect(input)),
+		conflictText: publicProcedure
+			.input(previewConflict)
+			.query(({ input }) =>
+				service().continuation.preview(input.review, input.path),
+			),
+		openSyncVersions: publicProcedure.mutation(async () => {
+			const directory = service().continuation.versionsDirectory;
+			if (!existsSync(directory)) return false;
+			const error = await shell.openPath(directory);
+			if (error) throw new Error("Could not open the saved versions folder.");
+			return true;
+		}),
 		watch: publicProcedure
 			.input(
 				z.object({
@@ -120,8 +191,8 @@ export function createLinkedDevicesRouter() {
 					const owner = instance;
 					owner.watchers++;
 					const { links } = owner;
-					emit.next(links.status);
-					const detach = links.subscribe(() => emit.next(links.status));
+					emit.next(owner.status());
+					const detach = links.subscribe(() => emit.next(owner.status()));
 					return () => {
 						detach();
 						if (--owner.watchers === 0 && instance === owner) {
@@ -156,9 +227,89 @@ export function createLinkedDevicesRouter() {
 		publish: publicProcedure
 			.input(publishedLayoutSchema)
 			.mutation(({ input }) => service().publish(input)),
-		forward: publicProcedure
-			.input(linkedCallSchema)
-			.mutation(({ input }) => service().links.call(input)),
+		changeSessionMode: publicProcedure
+			.input(
+				z.object({
+					machineId: z.string().min(1).max(48),
+					request: modeRequest,
+				}),
+			)
+			.mutation(async ({ input: { machineId, request } }) => {
+				const { links } = service();
+				const target = () => {
+					const { desktop, online, catalog } = links.status;
+					if (
+						!online ||
+						desktop?.machineId !== machineId ||
+						catalog?.machineId !== machineId ||
+						!catalog.workspaceReady ||
+						!catalog.supportsSessionModes
+					)
+						throw new Error(
+							"Reconnect and update GatedSpace on both computers to change permissions.",
+						);
+					const ref = resolveModeTarget(
+						request,
+						catalog.sessions.find((s) => s.key === request.key),
+					);
+					return { desktop, ref };
+				};
+				const { desktop, ref } = target();
+				const elevated = fullAccess(request.mode);
+				if (elevated) {
+					const window = BrowserWindow.getFocusedWindow();
+					if (!window)
+						throw new Error("Focus GatedSpace to confirm Full access.");
+					// Even if the same computer reconnects, a prompt from the old
+					// connection must not authorize an operation on the new one.
+					let disconnected = false;
+					const stop = links.subscribe(() => {
+						if (!links.status.online) disconnected = true;
+					});
+					try {
+						const result = await dialog.showMessageBox(window, {
+							type: "warning",
+							title: "GatedSpace",
+							message: `Allow Full access on ${desktop.name}?`,
+							detail: `${request.provider === "claude" ? "Claude" : "Codex"} can run commands and edit files outside this workspace without asking you first. This applies only to “${ref.title}” on ${desktop.name}. You can change it back in Permissions.`,
+							buttons: ["Cancel", "Allow Full access"],
+							defaultId: 0,
+							cancelId: 0,
+							noLink: true,
+						});
+						if (result.response !== 1) return { applied: false };
+						if (disconnected)
+							throw new Error(
+								"The desktop reconnected. Select Full access again.",
+							);
+					} finally {
+						stop();
+					}
+				}
+				if (
+					service().links !== links ||
+					target().desktop.cacheId !== desktop.cacheId
+				)
+					throw new Error(
+						"The linked computer changed. Reopen this conversation.",
+					);
+				const reply = await links.call({
+					machineId,
+					requestId: randomUUID(),
+					path: "linkedSession.mode",
+					input: { request, confirmed: elevated },
+				});
+				if (z.object({ mode: z.string() }).parse(reply).mode !== request.mode)
+					throw new Error(
+						"The desktop did not confirm this change. Check the current mode.",
+					);
+				return { applied: true };
+			}),
+		forward: publicProcedure.input(linkedCallSchema).mutation(({ input }) => {
+			if (internalRoutes.has(input.path) || input.path === "linkedSession.mode")
+				throw new Error("Use the linked computer controls.");
+			return service().links.call(input);
+		}),
 		observe: publicProcedure
 			.input(linkedCallSchema)
 			.subscription(({ input }) =>

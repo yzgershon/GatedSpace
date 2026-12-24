@@ -11,7 +11,11 @@ import {
 	newIdentity,
 } from "../../src/main/lib/linked-devices/identity";
 import { DeviceLinks } from "../../src/main/lib/linked-devices/service";
-import { dial, request } from "../../src/main/lib/linked-devices/wire";
+import {
+	dial,
+	MAX_FRAME,
+	request,
+} from "../../src/main/lib/linked-devices/wire";
 import { type HostCatalog, LINK_PORT } from "../../src/shared/linked-devices";
 
 const host = { name: "Test desktop", id: "one", online: true, ip: "127.0.0.1" };
@@ -117,6 +121,7 @@ async function run() {
 		},
 		agents: {
 			call: async (op) => {
+				if (op.path === "codexSession.earlier") return latest;
 				if (op.path === "test.write") writes++;
 				if (op.path === "test.delay") {
 					writes++;
@@ -124,9 +129,14 @@ async function run() {
 				}
 				return op.input;
 			},
-			subscribe: async (_op, handler) => {
+			subscribe: async (op, handler) => {
 				subscribers.add(handler);
 				handler(latest);
+				if (op.path === "claudeSession.stream") {
+					// Live events can arrive synchronously behind a large replay.
+					handler("first");
+					handler("second");
+				}
 				return () => {
 					subscribers.delete(handler);
 				};
@@ -312,6 +322,77 @@ async function run() {
 		console.log(
 			"PASS  320KB Unicode replay, disconnection, no write retries, reattach and detach",
 		);
+		// Opening a session sends only a pane key. Its *response* can exceed
+		// the request limit even before the user types a single character.
+		latest = "a".repeat(MAX_FRAME + 16);
+		const large = { ...operation, path: "codexSession.stream" };
+		let received = 0;
+		let last = "";
+		let sessionError = "";
+		const stopLarge = b.observe(large, (event) => {
+			if (event.type === "error") sessionError = event.message;
+			else {
+				received++;
+				last = String(event.value);
+			}
+		});
+		await until(
+			() => !!sessionError || received === 1,
+			"session over 32 MiB",
+			15000,
+		);
+		assert.equal(sessionError, "");
+		assert(last === latest);
+		latest += "🛰️\nnew output";
+		for (const send of subscribers) send(latest);
+		await until(() => last === latest, "small update to large session");
+		assert.equal(received, 2);
+		assert(
+			(await b.call({ ...large, path: "codexSession.earlier" })) === latest,
+		);
+		await assert.rejects(
+			b.call({ ...operation, input: { images: [latest] } }),
+			/Attachments are too large/,
+		);
+		let rejected = "";
+		const stopInvalid = b.observe(
+			{ ...large, input: { images: [latest] } },
+			(event) => {
+				if (event.type === "error") rejected = event.message;
+			},
+		);
+		await until(() => !!rejected, "oversized observation");
+		assert.match(rejected, /Attachments are too large/);
+		stopInvalid();
+		assert(b.status.online && subscribers.size === 1);
+		assert.equal(writes, 2);
+		stopLarge();
+		await until(() => subscribers.size === 0, "large session detach");
+		console.log(
+			"PASS  large initial session, small live delta, earlier history and unchanged upload limit",
+		);
+		const replay: unknown[] = [];
+		const stopReplay = b.observe(
+			{ ...operation, path: "claudeSession.stream" },
+			(event) => {
+				if (event.type === "data") replay.push(event.value);
+				else sessionError = event.message;
+			},
+		);
+		await until(
+			() => !!sessionError || replay.length === 3,
+			"ordered replay",
+			15000,
+		);
+		assert.equal(sessionError, "");
+		assert(replay[0] === latest);
+		assert.deepEqual(replay.slice(1), ["first", "second"]);
+		stopReplay();
+		await until(() => subscribers.size === 0, "replay detach");
+		assert(b.status.online && a.status.clientConnected);
+		console.log(
+			"PASS  live events follow a large replay in order without dropping the connection",
+		);
 		b.dispose();
 		a.dispose();
 		a = createHost();
@@ -401,7 +482,7 @@ async function run() {
 const fail = setTimeout(() => {
 	console.error("Transport test timed out");
 	process.exit(1);
-}, 40_000);
+}, 70_000);
 run()
 	.then(() => clearTimeout(fail))
 	.catch((error) => {

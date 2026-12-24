@@ -470,7 +470,7 @@ export async function getGitHubUsername(
 		const { stdout } = await execFileAsync(
 			"gh",
 			["api", "user", "--jq", ".login"],
-			{ env, timeout: 10_000 },
+			{ env, timeout: 10_000, windowsHide: true },
 		);
 		const value = stdout.trim() || null;
 		cachedGitHubUsername = { value, timestamp: Date.now() };

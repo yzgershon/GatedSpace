@@ -7,7 +7,39 @@
 	margin-inline: auto;
 	padding: 10px 14px 14px;
 }
+.session-delivery {
+	margin: 0 0 10px auto;
+	inline-size: fit-content;
+	max-inline-size: min(100%, 42rem);
+	padding: 8px 12px;
+	border-radius: 14px;
+	background: var(--muted);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+.session-delivery-label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	color: var(--muted-foreground);
+	font-size: 12px;
+}
+.session-delivery-text {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	white-space: pre-wrap;
+}
+.session-delivery button {
+	color: var(--primary);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
 .session-composer {
+	container: session-composer / inline-size;
 	position: relative;
 	min-width: 0;
 	width: 100%;
@@ -180,6 +212,8 @@
 }
 .session-composer-toolbar {
 	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
 	align-items: center;
 	gap: 4px;
 	padding: 5px 10px 9px;
@@ -346,6 +380,16 @@
 	display: grid;
 	gap: 3px;
 	padding: 8px 0;
+}
+.session-mode-host {
+	display: block;
+	margin: 0 6px 4px;
+	padding: 4px 2px 8px;
+	color: var(--muted-foreground);
+	font-size: 12px;
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+	border-bottom: 1px solid var(--border);
 }
 .session-mode-list label {
 	display: grid;
@@ -545,7 +589,7 @@
 	font-size: 11px;
 	pointer-events: none;
 }
-@container (max-width: 420px) {
+@container session-composer (max-width: 420px) {
 	.session-composer-toolbar {
 		gap: 1px;
 		padding-inline: 9px;
@@ -559,5 +603,73 @@
 	.session-composer-toolbar .session-send {
 		width: 32px;
 		height: 32px;
+	}
+}
+@container (max-width: 265px) {
+	.session-composer-area {
+		padding-inline: 8px;
+	}
+}
+@container session-composer (max-width: 285px) {
+	.session-composer-toolbar {
+		padding: 6px 6px 9px;
+		gap: 0;
+	}
+	.session-composer-toolbar .session-settings-icon,
+	.session-composer-toolbar .session-attach {
+		width: 24px;
+		height: 30px;
+		flex-shrink: 0;
+	}
+	.session-composer-buttons {
+		gap: 0;
+	}
+	.session-composer-toolbar .session-send {
+		width: 28px;
+		height: 28px;
+		margin-left: 2px;
+	}
+}
+/* A stop button must always win over an idle microphone. */
+@container session-composer (max-width: 218px) {
+	.session-composer-toolbar:has(.session-send + .session-send)
+		.session-flow-mic[data-recording="false"] {
+		display: none;
+	}
+}
+@container session-composer (max-width: 188px) {
+	.session-composer-toolbar:has(.computer-control-live)
+		.session-flow-mic[data-recording="false"] {
+		display: none;
+	}
+}
+@container session-composer (max-width: 196px) {
+	.session-composer-toolbar {
+		padding-inline: 3px;
+	}
+	.session-composer-toolbar .session-send {
+		width: 26px;
+		height: 26px;
+		margin-left: 1px;
+	}
+}
+/* Keep Queue and Stop together if an extra control forces two rows. */
+@container session-composer (max-width: 217px) {
+	.session-composer-toolbar:has(.session-send + .session-send):has(
+			.session-flow-mic[data-recording="true"]
+		)
+		.computer-control {
+		flex: 1 0 calc(100% - 24px);
+	}
+}
+@container session-composer (max-width: 182px) {
+	.session-composer-toolbar:has(.session-send + .session-send)
+		.computer-control:has(.computer-control-live) {
+		flex: 1 0 calc(100% - 24px);
+	}
+}
+@container session-composer (max-width: 156px) {
+	.session-composer-toolbar .computer-control {
+		flex: 1 0 calc(100% - 24px);
 	}
 }

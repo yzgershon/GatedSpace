@@ -5,6 +5,10 @@ import type {
 	BrowserPreviewOrientation,
 } from "shared/browser-preview";
 import { loopbackPreviewUrl } from "shared/local-preview";
+import {
+	type PreviewViewport,
+	VIEWPORT_LEASE_MS,
+} from "shared/preview-viewport";
 import type { BrowserLoadError } from "shared/tabs-types";
 import { previewLayout } from "./preview-layout";
 import { sanitizeUrl } from "./sanitizeUrl";
@@ -47,6 +51,9 @@ interface RegistryEntry {
 	suspendedUrl: string | null;
 	/** Pending grace-period timer that discards this pane once idle. */
 	suspendTimer: ReturnType<typeof setTimeout> | null;
+	mirrorTimer?: ReturnType<typeof setTimeout>;
+	mirrorViewport?: PreviewViewport;
+	mirrorOriginal?: { width: string; height: string };
 	previewRecoveryUrl: string | null;
 }
 
@@ -170,13 +177,44 @@ class BrowserRuntimeRegistryImpl {
 	private applyPointerPassthrough() {
 		const passthrough = this.isPointerPassthroughActive();
 		for (const entry of this.entries.values()) {
-			if (!entry.visible) continue;
+			if (!entry.visible || entry.webview.inert) continue;
 			entry.webview.style.pointerEvents = passthrough ? "none" : "auto";
 		}
 	}
 
+	/** Chromium does not complete capturePage on a visibility:hidden guest.
+	 * Keep a mirrored background tab painting at its last size, transparent,
+	 * outside keyboard traversal and unable to intercept local pointer events. */
+	private park(entry: RegistryEntry) {
+		const guest = entry.webview;
+		guest.inert = true;
+		guest.style.pointerEvents = "none";
+		guest.style.opacity = "0";
+		guest.style.visibility = entry.mirrorTimer ? "visible" : "hidden";
+		if (entry.mirrorTimer) {
+			guest.style.left = "0";
+			guest.style.top = "0";
+			guest.style.clipPath = "none";
+			guest.style.transform = "";
+			if (entry.mirrorViewport) {
+				const scale = this.effectivePreview(entry).scale;
+				const width = entry.mirrorViewport.width * scale;
+				const height = entry.mirrorViewport.height * scale;
+				// Even an invisible webview can have its compositor surface cropped
+				// by Chromium when it extends beyond the desktop window.
+				guest.style.width = `${width}px`;
+				guest.style.height = `${height}px`;
+				guest.style.transformOrigin = "top left";
+				guest.style.transform = `scale(${Math.min(1, innerWidth / width, innerHeight / height)})`;
+				void this.syncPreview(entry);
+			}
+			if (!Number.parseFloat(guest.style.width)) guest.style.width = "420px";
+			if (!Number.parseFloat(guest.style.height)) guest.style.height = "600px";
+		}
+	}
+
 	private updateLayout(entry: RegistryEntry) {
-		if (!entry.placeholder) return;
+		if (!entry.placeholder) return this.park(entry);
 		const placeholder = entry.placeholder;
 		const clips = [{ left: 0, top: 0, width: innerWidth, height: innerHeight }];
 		for (
@@ -192,30 +230,48 @@ class BrowserRuntimeRegistryImpl {
 			clips,
 			entry.preview.mode,
 			entry.preview.orientation,
+			entry.mirrorViewport,
+			this.effectivePreview(entry).scale,
 		);
 		const visible =
 			layout.visible &&
 			!placeholder.closest('[inert], [hidden], [aria-hidden="true"]') &&
 			getComputedStyle(placeholder).visibility !== "hidden";
-		entry.webview.style.visibility = visible ? "visible" : "hidden";
+		if (!visible) return this.park(entry);
+		entry.webview.inert = false;
+		entry.webview.style.opacity = "";
+		entry.webview.style.visibility = "visible";
 		entry.webview.style.pointerEvents =
 			visible && !this.isPointerPassthroughActive() ? "auto" : "none";
 		Object.assign(entry.webview.style, {
-			transform: "",
+			transform: layout.transform === 1 ? "" : `scale(${layout.transform})`,
+			transformOrigin: "top left",
 			top: `${layout.top}px`,
 			left: `${layout.left}px`,
-			width: `${Math.max(0, layout.width)}px`,
-			height: `${Math.max(0, layout.height)}px`,
+			width: `${Math.max(0, layout.width / layout.transform)}px`,
+			height: `${Math.max(0, layout.height / layout.transform)}px`,
 			clipPath: layout.clipPath,
 		});
-		entry.preview.scale = Math.max(0.01, layout.scale);
+		if (!entry.mirrorViewport)
+			entry.preview.scale = Math.max(0.01, layout.scale);
 		this.setState(entry.paneId, { previewScale: layout.scale });
 		if (visible) this.syncPreview(entry);
 	}
 
+	private effectivePreview(entry: RegistryEntry): BrowserPreviewConfig {
+		const viewport = entry.mirrorViewport;
+		if (!viewport) return entry.preview;
+		return {
+			mode: "responsive",
+			orientation: "portrait",
+			viewport,
+			scale: Math.min(4, viewport.density / window.devicePixelRatio),
+		};
+	}
+
 	private async syncPreview(entry: RegistryEntry) {
 		if (!entry.registered || entry.previewPending) return;
-		const config = { ...entry.preview };
+		const config = this.effectivePreview(entry);
 		const key = JSON.stringify(config);
 		if (entry.previewApplied === key) return;
 		entry.previewPending = true;
@@ -229,7 +285,10 @@ class BrowserRuntimeRegistryImpl {
 			console.error("[browserRuntimeRegistry] preview failed:", error);
 		} finally {
 			entry.previewPending = false;
-			if (entry.placeholder && key !== JSON.stringify(entry.preview))
+			if (
+				this.entries.get(entry.paneId) === entry &&
+				key !== JSON.stringify(this.effectivePreview(entry))
+			)
 				void this.syncPreview(entry);
 		}
 	}
@@ -507,7 +566,11 @@ class BrowserRuntimeRegistryImpl {
 
 		const handlePageTitleUpdated = (e: Electron.PageTitleUpdatedEvent) => {
 			if (entry.suspended) return;
-			this.setState(paneId, { pageTitle: e.title ?? "" });
+			const pageTitle = e.title ?? "";
+			if (entry.state.pageTitle === pageTitle) return;
+			this.setState(paneId, { pageTitle });
+			if (!entry.state.isLoading && entry.state.currentUrl !== "about:blank")
+				firePersist();
 		};
 
 		const handlePageFaviconUpdated = (e: Electron.PageFaviconUpdatedEvent) => {
@@ -619,6 +682,8 @@ class BrowserRuntimeRegistryImpl {
 			previewOrientation?: BrowserPreviewOrientation;
 		},
 		onPersist: (state: PersistableBrowserState) => void,
+		mirroring = false,
+		viewport?: PreviewViewport,
 	): void {
 		let entry = this.entries.get(paneId);
 		if (!entry) {
@@ -632,6 +697,33 @@ class BrowserRuntimeRegistryImpl {
 			this.ensureRootContainer().appendChild(entry.webview);
 		}
 		entry.onPersist = onPersist;
+		if (mirroring) {
+			clearTimeout(entry.mirrorTimer);
+			const mirrored = entry;
+			const { style } = mirrored.webview;
+			const setViewport = (next?: PreviewViewport) => {
+				if (next)
+					mirrored.mirrorOriginal ??= {
+						width: style.width,
+						height: style.height,
+					};
+				else if (mirrored.mirrorOriginal) {
+					Object.assign(style, mirrored.mirrorOriginal, { transform: "" });
+					mirrored.mirrorOriginal = undefined;
+				}
+				mirrored.mirrorViewport = next;
+				this.updateLayout(mirrored);
+				void this.syncPreview(mirrored);
+			};
+			entry.mirrorTimer = setTimeout(
+				() => {
+					mirrored.mirrorTimer = undefined;
+					setViewport(undefined);
+				},
+				viewport ? VIEWPORT_LEASE_MS : 35_000,
+			);
+			setViewport(viewport);
+		}
 		this.clearSuspendTimer(entry);
 		this.resumeIfSuspended(entry);
 		if (!entry.visible) this.scheduleSuspend(entry);
@@ -698,7 +790,7 @@ class BrowserRuntimeRegistryImpl {
 		entry.visibilityObserver?.disconnect();
 		entry.visibilityObserver = null;
 		entry.visible = false;
-		entry.webview.style.visibility = "hidden";
+		this.park(entry);
 		// Free the page after a grace period so idle background panes stop
 		// draining memory and battery.
 		this.scheduleSuspend(entry);
@@ -707,6 +799,7 @@ class BrowserRuntimeRegistryImpl {
 	destroy(paneId: string): void {
 		const entry = this.entries.get(paneId);
 		if (!entry) return;
+		clearTimeout(entry.mirrorTimer);
 		this.clearSuspendTimer(entry);
 		entry.resizeObserver?.disconnect();
 		entry.visibilityObserver?.disconnect();

@@ -5,6 +5,7 @@ import {
 	PromptNavigator,
 } from "renderer/components/PromptNavigator";
 import { SessionWelcome } from "renderer/components/SessionWelcome";
+import { replyPreview } from "shared/codex-session/question-reply";
 import {
 	buildTurnReview,
 	type CodexTurnReview,
@@ -20,12 +21,14 @@ import "./activity.css";
 
 export function CodexTranscript({
 	state,
+	connectionFailed,
 	onEarlier,
 	loadingEarlier,
 	onSuggest,
 	onReviewChanges,
 }: {
 	state?: CodexSessionState;
+	connectionFailed?: boolean;
 	onEarlier: () => void;
 	loadingEarlier: boolean;
 	onSuggest: (value: string) => void;
@@ -41,7 +44,12 @@ export function CodexTranscript({
 	const turns = transcriptTurns(state);
 	const items = state?.items ?? [];
 	const prompts = useMemo(
-		() => collectPrompts(state?.items ?? []),
+		() =>
+			collectPrompts(
+				state?.items.map((item) =>
+					item.kind === "user" ? { ...item, text: replyPreview(item) } : item,
+				) ?? [],
+			),
 		[state?.items],
 	);
 	const loadEarlier = () => {
@@ -55,7 +63,10 @@ export function CodexTranscript({
 		const el = scroll.current;
 		if (!el) return;
 		const userId = state?.items.findLast((item) => item.kind === "user")?.id;
-		if (userId !== lastUserId.current && userId?.startsWith("local-user-")) {
+		if (
+			userId !== lastUserId.current &&
+			(userId?.startsWith("local-user-") || userId?.startsWith("local-reply-"))
+		) {
 			follow.current = true;
 			navigatingUntil.current = 0;
 			previousHeight.current = null;
@@ -102,7 +113,7 @@ export function CodexTranscript({
 					onClickCapture={(event) => {
 						if (
 							(event.target as HTMLElement).closest(
-								".codex-action-trigger, .codex-group-heading, .codex-work-heading",
+								".codex-action-trigger, .codex-group-heading, .codex-work-heading, .codex-reply-question button",
 							)
 						)
 							follow.current = false;
@@ -132,7 +143,15 @@ export function CodexTranscript({
 									: "Load earlier messages"}
 							</button>
 						)}
-						{empty && (
+						{empty && connectionFailed && (
+							<div className="session-welcome">
+								<p>Couldn’t load the desktop session</p>
+								<span>
+									Reconnect below to try again. Your draft stays here.
+								</span>
+							</div>
+						)}
+						{empty && !connectionFailed && (
 							<SessionWelcome
 								provider="codex"
 								onSuggest={onSuggest}
@@ -152,15 +171,9 @@ export function CodexTranscript({
 									: null;
 							return (
 								<div className="codex-turn" key={turn.id}>
-									{turn.users.map((item) => (
-										<TranscriptMessage
-											key={item.id}
-											item={item}
-											sessionKey={state?.key}
-										/>
-									))}
 									<TurnActivity
 										turn={turn}
+										sessionKey={state?.key}
 										waiting={
 											turn.active &&
 											Boolean(
@@ -218,6 +231,14 @@ export function CodexTranscript({
 							key={approval.id}
 							sessionKey={state.key}
 							approval={approval}
+							replyInTranscript={state.items.some(
+								(item) => item.pendingQuestionId === approval.id,
+							)}
+							onReply={() => {
+								follow.current = true;
+								navigatingUntil.current = 0;
+								previousHeight.current = null;
+							}}
 						/>
 					))}
 				</div>

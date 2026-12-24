@@ -56,6 +56,15 @@ export function topBarPreviewMocks(desktop) {
 				return resolve(desktop, "scripts/build-status/update-transport.mjs");
 			let code = hooks[normalized];
 			if (
+				source === "../rename-actions" &&
+				importer
+					.replaceAll("\\", "/")
+					.endsWith("/LinkedWorkspaceBar/LinkedWorkspaceBar.tsx")
+			) {
+				code =
+					"export const requestSessionRename=key=>{ document.body.dataset.renameTarget=key; };";
+			}
+			if (
 				source === "../store" &&
 				importer
 					.replaceAll("\\", "/")
@@ -71,7 +80,7 @@ export function topBarPreviewMocks(desktop) {
 							machineId: mode === "stale" ? "old" : "desktop",
 							workspaceReady: mode !== "waiting",
 							sessions: [
-								{workspaceId:"preview", key:"resume", title:"Notes", provider:"codex", status:mode === "working" ? "working" : "idle"},
+								{workspaceId:"preview", key:"pane-00000000-0000-4000-8000-000000000081", title:"Notes", provider:"codex", status:mode === "working" ? "working" : "idle"},
 								{workspaceId:"other", key:"other", title:"Unrelated", provider:"claude", status:"working"}
 							]
 						}

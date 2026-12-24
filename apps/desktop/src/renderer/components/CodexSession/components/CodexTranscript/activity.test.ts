@@ -16,9 +16,8 @@ import {
 test("live heading describes current observable work and ignores completed tools", () => {
 	const turn: TranscriptTurn = {
 		id: "t",
-		users: [],
+		blocks: [],
 		work: [],
-		answers: [],
 		active: true,
 	};
 	expect(activeWorkLabel(turn)).toBe("Thinking");
@@ -34,13 +33,16 @@ test("live heading describes current observable work and ignores completed tools
 	expect(activeWorkLabel(turn)).toBe("Running commands");
 	turn.work[0].status = "completed";
 	expect(activeWorkLabel(turn)).toBe("Thinking");
-	turn.answers.push({
-		id: "answer",
-		turnId: "t",
-		kind: "assistant",
-		title: "",
-		text: "Result",
-		status: "inProgress",
+	turn.blocks.push({
+		kind: "message",
+		item: {
+			id: "answer",
+			turnId: "t",
+			kind: "assistant",
+			title: "",
+			text: "Result",
+			status: "inProgress",
+		},
 	});
 	expect(activeWorkLabel(turn)).toBe("Writing response");
 	turn.work.push({
@@ -67,9 +69,8 @@ test("compaction takes precedence over overlapping work until the item completes
 	};
 	const turn: TranscriptTurn = {
 		id: "t",
-		users: [],
+		blocks: [],
 		work: [compact],
-		answers: [],
 		active: true,
 	};
 	expect(activeWorkLabel(turn)).toBe("Compacting");
@@ -128,8 +129,9 @@ test("Desktop groups preserve commentary order and leave final answers outside c
 	];
 	const turns = transcriptTurns({ items, status: "idle" } as CodexSessionState);
 	const turn = turns[0];
-	expect(turn.answers.map((i) => i.id)).toEqual(["end"]);
-	expect(turn.users.map((i) => i.id)).toEqual(["u"]);
+	expect(
+		turn.blocks.map((b) => (b.kind === "message" ? b.item.id : b.kind)),
+	).toEqual(["u", "work", "end"]);
 	const entries = groupTranscriptActivity(turn.work, codexActivityType);
 	expect(
 		entries.map((entry) =>
@@ -142,6 +144,64 @@ test("Desktop groups preserve commentary order and leave final answers outside c
 	expect(group?.kind === "activity" && activityGroupLabel(group.types)).toBe(
 		"Ran commands, edited files",
 	);
+});
+
+test("steers and replies stay between their work groups through echo, collapse, and replay", () => {
+	const turnId = "one-task";
+	const message = (
+		id: string,
+		kind: CodexItem["kind"],
+		phase?: string,
+	): CodexItem => ({
+		id,
+		turnId,
+		text: id,
+		title: "",
+		kind,
+		phase,
+	});
+	const items = [
+		message("prompt", "user"),
+		message("progress", "assistant", "commentary"),
+		message("run", "activity"),
+		message("local-user-steer", "user"),
+		message("asked", "activity"),
+		message("reply", "user"),
+		message("update", "assistant", "commentary"),
+		message("finished", "assistant", "final_answer"),
+		message("late", "user"),
+	];
+	for (const status of ["working", "idle"] as const) {
+		if (status === "idle") items[3] = message("steer-echo", "user");
+		const turns = transcriptTurns({
+			items,
+			status,
+			turnId: status === "working" ? turnId : null,
+		} as CodexSessionState);
+		expect(turns).toHaveLength(1);
+		const [turn] = turns;
+		expect(turn.active).toBe(status === "working");
+		expect(
+			turn.blocks.map((b) =>
+				b.kind === "work" ? b.items.map((item) => item.id) : b.item.id,
+			),
+		).toEqual([
+			"prompt",
+			["progress", "run"],
+			items[3].id,
+			["asked"],
+			"reply",
+			["update"],
+			"finished",
+			"late",
+		]);
+		expect(turn.work.map((i) => i.id)).toEqual([
+			"progress",
+			"run",
+			"asked",
+			"update",
+		]);
+	}
 });
 
 test("optimistic user prompt and waiting activity belong to one turn before acknowledgement", () => {
@@ -162,7 +222,10 @@ test("optimistic user prompt and waiting activity belong to one turn before ackn
 	} as CodexSessionState);
 	expect(turns).toHaveLength(1);
 	expect(turns[0]).toMatchObject({ active: true, timing: { startedAt: 1000 } });
-	expect(turns[0].users[0].text).toBe("Visible prompt");
+	expect(turns[0].blocks[0]).toMatchObject({
+		kind: "message",
+		item: { text: "Visible prompt" },
+	});
 });
 
 test("diff counts exclude patch headers", () => {

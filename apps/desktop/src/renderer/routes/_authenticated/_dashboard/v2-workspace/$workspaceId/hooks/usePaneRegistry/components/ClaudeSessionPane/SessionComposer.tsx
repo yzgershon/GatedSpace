@@ -18,22 +18,25 @@ import { AttachmentStrip } from "renderer/components/SessionComposerControls/Att
 import { ComposerImage } from "renderer/components/SessionComposerControls/ComposerImage";
 import { FlowMicrophone } from "renderer/components/SessionComposerControls/FlowMicrophone/FlowMicrophone";
 import { GrowingTextarea } from "renderer/components/SessionComposerControls/GrowingTextarea";
+import { createLinkedOutbox } from "renderer/components/SessionComposerControls/linked-delivery";
 import { MessageQueue } from "renderer/components/SessionComposerControls/MessageQueue/MessageQueue";
 import { useMessageQueue } from "renderer/components/SessionComposerControls/MessageQueue/useMessageQueue";
 import { useQueuedMessageEdit } from "renderer/components/SessionComposerControls/MessageQueue/useQueuedMessageEdit";
 import { SessionChangesPill } from "renderer/components/SessionComposerControls/SessionChangesPill";
 import { SessionComposerButtons as SessionComposerSettings } from "renderer/components/SessionComposerControls/SessionComposerButtons/SessionComposerButtons";
 import { useComposerFileDrop } from "renderer/components/SessionComposerControls/useComposerFileDrop";
+import { useLinkedDelivery } from "renderer/components/SessionComposerControls/useLinkedDelivery";
 import {
 	appendFileReference,
 	resolveChatFile,
 } from "renderer/lib/chat-file-attachments";
+import { useLinkedMode } from "renderer/lib/linked-devices/useLinkedMode";
 import {
 	matchSwapCandidate,
 	parseSwapCommand,
 } from "shared/claude-account/swap-command";
 import type { UserImagePayload } from "shared/claude-session/events";
-import { claudeModelChoices } from "shared/claude-session/models";
+import { claudePickerModel } from "shared/claude-session/models";
 import type { SessionStatus } from "shared/claude-session/timeline";
 import { IMAGE_LIMIT_MESSAGE, MAX_CHAT_IMAGES } from "shared/image-attachments";
 import { linkedPane } from "shared/linked-devices";
@@ -107,7 +110,10 @@ export interface FileMention {
 	relativePath: string;
 }
 
+const linkedOutbox = createLinkedOutbox<UserImagePayload>();
+
 interface SessionComposerProps {
+	lastMessageId?: string;
 	changes?: SessionChangeSummary | null;
 	model?: string;
 	fast?: boolean;
@@ -170,8 +176,9 @@ export function nextMode(mode: SessionMode): SessionMode {
 }
 
 export function SessionComposer({
+	lastMessageId,
 	changes,
-	model = "Claude",
+	model,
 	fast = false,
 	onFastChange,
 	status,
@@ -195,7 +202,13 @@ export function SessionComposer({
 	const [text, setText] = useState(() =>
 		draftKey ? getSessionDraft(draftKey).text : "",
 	);
-	const [settingsBusy, setSettingsBusy] = useState(false);
+	const [updatingSettings, setSettingsBusy] = useState(false);
+	const remoteMode = useLinkedMode(draftKey, "claude");
+	const settingsBusy = updatingSettings || !!remoteMode?.pending;
+	const changeMode = (next: SessionMode) => {
+		if (remoteMode) void remoteMode.change(next);
+		else onModeChange(next);
+	};
 	const [fastError, setFastError] = useState<string>();
 	const [modelMenuOpen, setModelMenuOpen] = useState(false);
 	const modelCatalog = useClaudeModels(
@@ -203,6 +216,7 @@ export function SessionComposer({
 		pinnedAccountId,
 		modelMenuOpen || text.trim() === "/model",
 	);
+	const picker = claudePickerModel(model, modelCatalog);
 	const [caret, setCaret] = useState(0);
 	const [mentions, setMentions] = useState<FileMention[]>([]);
 	const [images, setImages] = useState<UserImagePayload[]>(() =>
@@ -369,7 +383,22 @@ export function SessionComposer({
 	};
 
 	const queue = useMessageQueue(draftKey);
-	const [queueSending, setQueueSending] = useState(false);
+	const [submitting, setQueueSending] = useState(false);
+	const delivery = useLinkedDelivery(linkedOutbox, {
+		key: draftKey,
+		draft: { text, images },
+		write: (next) => {
+			if (draftKey) setSessionDraft(draftKey, next);
+			setText(next.text);
+			setImages(next.images);
+			setMentions([]);
+			setCaret(next.text.length);
+		},
+		messageId: lastMessageId,
+		queueId: queue.state.entries.at(-1)?.id,
+		onError: setImageError,
+	});
+	const queueSending = submitting || delivery.blocked;
 	const draftRef = useRef({ text, images });
 	draftRef.current = { text, images };
 	const editor = useQueuedMessageEdit({
@@ -434,13 +463,20 @@ export function SessionComposer({
 		if (!value && images.length === 0) return;
 		setQueueSending(true);
 		try {
-			if (
-				draftKey &&
+			const queued =
+				!!draftKey &&
 				!hasPendingQuestion &&
-				(isRunning || queue.state.entries.length)
-			) {
-				await queue.enqueue({ provider: "claude", text: value, images });
-			} else await onSend(value, images.length > 0 ? images : undefined);
+				(isRunning || queue.state.entries.length > 0);
+			const dispatch = () =>
+				queued
+					? queue.enqueue({ provider: "claude", text: value, images })
+					: onSend(value, images.length > 0 ? images : undefined);
+			if (delivery.submit) {
+				setImageError(null);
+				await delivery.submit(dispatch, queued);
+				return;
+			}
+			await dispatch();
 		} catch (error) {
 			setImageError(error instanceof Error ? error.message : String(error));
 			return;
@@ -457,6 +493,7 @@ export function SessionComposer({
 
 	return (
 		<div className="session-composer-area">
+			{delivery.feedback}
 			<SessionChangesPill changes={changes} provider="claude" />
 			<MessageQueue queue={queue} provider="claude" editor={editor} />
 			<div
@@ -587,7 +624,7 @@ export function SessionComposer({
 							// the mouse to change mode mid-thought is what it's avoiding.
 							if (e.key === "Tab" && e.shiftKey && mentions.length === 0) {
 								e.preventDefault();
-								onModeChange(nextMode(mode));
+								if (!settingsBusy && !isRunning) changeMode(nextMode(mode));
 								return;
 							}
 							// Tab or Enter takes the top file while the picker is open, so a
@@ -648,9 +685,9 @@ export function SessionComposer({
 					)}
 					<SessionComposerSettings
 						provider="Claude"
-						model={model}
+						model={picker.id}
 						onModelMenuOpenChange={setModelMenuOpen}
-						models={claudeModelChoices(null, modelCatalog).map((m) => ({
+						models={picker.choices.map((m) => ({
 							id: m.id,
 							name: m.label,
 						}))}
@@ -661,7 +698,8 @@ export function SessionComposer({
 									}
 								: undefined
 						}
-						mode={mode}
+						mode={remoteMode?.mode ?? mode}
+						modeHint={remoteMode?.hint}
 						modes={[
 							{
 								id: "acceptEdits",
@@ -687,9 +725,9 @@ export function SessionComposer({
 							},
 						]}
 						onModeChange={
-							linkedPane(draftKey)
+							remoteMode?.disabled
 								? undefined
-								: (value) => onModeChange(value as SessionMode)
+								: (value) => changeMode(value as SessionMode)
 						}
 						effort={effort}
 						efforts={EFFORT_LEVELS}
@@ -755,7 +793,11 @@ export function SessionComposer({
 							type="button"
 							onClick={submit}
 							disabled={
-								preparing > 0 || !canSend || queueSending || editor.busy
+								preparing > 0 ||
+								!canSend ||
+								queueSending ||
+								editor.busy ||
+								settingsBusy
 							}
 							aria-label={editor.id ? "Save queued message" : "Send"}
 							className="session-send"

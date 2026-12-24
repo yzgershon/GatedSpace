@@ -1,8 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { MessageTime } from "renderer/components/SessionConversation/ConversationMessage";
-import type { CodexItem } from "shared/codex-session/types";
-import { TranscriptImages } from "./TranscriptImages";
+import { type TranscriptImageItem, TranscriptImages } from "./TranscriptImages";
 
 /** One readable line and a fading second line, with small image previews. */
 export function PinnedUserMessage({
@@ -10,7 +9,7 @@ export function PinnedUserMessage({
 	sessionKey,
 	at,
 }: {
-	item: Pick<CodexItem, "id" | "text" | "images" | "imagePaths">;
+	item: TranscriptImageItem & { text: string };
 	sessionKey?: string;
 	at?: number;
 }) {
@@ -18,7 +17,8 @@ export function PinnedUserMessage({
 	const [overflowing, setOverflowing] = useState(false);
 	const body = useRef<HTMLSpanElement>(null);
 	const imageCount =
-		(item.images?.length ?? 0) + (item.imagePaths?.length ?? 0);
+		(item.linkedDetails?.imageCount ?? item.images?.length ?? 0) +
+		(item.imagePaths?.length ?? 0);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: text can change without changing the clamped element height.
 	useLayoutEffect(() => {
 		if (!body.current || expanded) return;

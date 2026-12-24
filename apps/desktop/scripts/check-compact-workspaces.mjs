@@ -44,7 +44,10 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await browser.newPage({ viewport: { width: 640, height: 800 } });
 const errors = [];
 const checks = [];
-page.on("pageerror", (error) => errors.push(error.message));
+page.on("pageerror", (error) => {
+	errors.push(error.message);
+	console.error(error.message);
+});
 try {
 	await page.goto(`http://127.0.0.1:${server.address().port}`);
 	await page
@@ -52,6 +55,20 @@ try {
 		.waitFor();
 	assert.equal(await page.getByText("GS Edits", { exact: true }).count(), 1);
 	checks.push("single-session-no-duplicate-title");
+	const linked = page.getByRole("button", {
+		name: "Open GS Edits, Idle",
+		exact: true,
+	});
+	await linked.press("F2");
+	assert.equal(
+		await page.locator("body").getAttribute("data-rename-target"),
+		"linked_desktop_preview_pane-00000000-0000-4000-8000-000000000081",
+	);
+	await linked.click({ button: "right" });
+	await page.getByRole("menuitem", { name: "Rename session" }).waitFor();
+	await page.getByRole("menuitem", { name: "Copy session name" }).waitFor();
+	await page.keyboard.press("Escape");
+	checks.push("linked-session-rename-and-copy-menu");
 	const recency = () => page.getByTestId("recency").textContent();
 	const selected = () => page.getByTestId("selection").textContent();
 	await page.getByRole("button", { name: "Collapse College sessions" }).click();

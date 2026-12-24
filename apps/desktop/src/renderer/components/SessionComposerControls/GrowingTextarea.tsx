@@ -45,9 +45,12 @@ export function GrowingTextarea({
 	} | null>(null);
 	const keepTyped = useRef<{ value: string; caret: number } | null>(null);
 	const [edges, setEdges] = useState({ above: false, below: false });
+	const [shortHint, setShortHint] = useState(false);
 	const updateEdges = useCallback((node: HTMLTextAreaElement) => {
-		const above = node.scrollTop > 2;
-		const below = node.scrollHeight - node.clientHeight - node.scrollTop > 2;
+		const above = !!node.value && node.scrollTop > 2;
+		const below =
+			!!node.value &&
+			node.scrollHeight - node.clientHeight - node.scrollTop > 2;
 		setEdges((old) =>
 			old.above === above && old.below === below ? old : { above, below },
 		);
@@ -58,15 +61,19 @@ export function GrowingTextarea({
 		if (!node || !measure) return;
 		const resize = () => {
 			const line = Number.parseFloat(getComputedStyle(node).lineHeight);
-			measure.value = value || " ";
-			node.style.height = `${Math.min(Math.max(line * minRows, measure.scrollHeight), line * 6.55)}px`;
+			measure.value = value || props.placeholder || " ";
+			// A long hint in a split pane must not scroll or push the toolbar
+			// down. Measure it in the same font and width as the draft.
+			if (!value) setShortHint(measure.scrollHeight > line * minRows + 1);
+			const height = value ? measure.scrollHeight : 0;
+			node.style.height = `${Math.min(Math.max(line * minRows, height), line * 6.55)}px`;
 			updateEdges(node);
 		};
 		resize();
 		const observer = new ResizeObserver(resize);
 		observer.observe(node.parentElement ?? node);
 		return () => observer.disconnect();
-	}, [value, input, updateEdges, minRows]);
+	}, [value, input, updateEdges, minRows, props.placeholder]);
 	return (
 		<div
 			className="session-growing-input"
@@ -76,6 +83,11 @@ export function GrowingTextarea({
 			<textarea
 				spellCheck={true}
 				{...props}
+				placeholder={
+					shortHint && props["aria-label"]
+						? `${props["aria-label"]}…`
+						: props.placeholder
+				}
 				ref={input}
 				value={value}
 				rows={minRows}

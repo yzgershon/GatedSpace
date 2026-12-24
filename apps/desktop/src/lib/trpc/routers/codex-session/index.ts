@@ -4,6 +4,10 @@ import { codexSessionManager as manager } from "main/lib/codex-session/session-m
 import { enableComputerUse } from "main/lib/computer-use/lifecycle";
 import { observeComputerPointer } from "main/lib/computer-use/pointer";
 import { computerUseService } from "main/lib/computer-use/service";
+import {
+	linkedCodexHistory,
+	linkedCodexItem,
+} from "main/lib/linked-devices/codex-history";
 import type { CodexSessionState } from "shared/codex-session/types";
 import type { ComputerPointer, ComputerUseState } from "shared/computer-use";
 import { COMPUTER_ENABLED_MESSAGE } from "shared/computer-use";
@@ -12,6 +16,8 @@ import { z } from "zod";
 import { publicProcedure, router } from "../..";
 
 const keyInput = z.object({ key: z.string().min(1).max(200) });
+// Older laptops omit the flag and expect every inline field in the snapshot.
+const historyInput = keyInput.extend({ deferDetails: z.boolean().optional() });
 const computerPane = keyInput.extend({
 	provider: z.enum(["codex", "claude"]).default("codex"),
 });
@@ -168,9 +174,20 @@ export const createCodexSessionRouter = () =>
 		close: publicProcedure
 			.input(keyInput)
 			.mutation(({ input }) => manager.close(input.key)),
-		earlier: publicProcedure
-			.input(keyInput)
-			.mutation(({ input }) => manager.earlier(input.key)),
+		linkedItem: publicProcedure
+			.input(
+				keyInput.extend({
+					threadId: z.string().min(1).max(512),
+					turnId: z.string().max(512),
+					itemId: z.string().min(1).max(1024),
+					imageIndex: z.number().int().nonnegative().optional(),
+				}),
+			)
+			.query(({ input }) => linkedCodexItem(manager.get(input.key), input)),
+		earlier: publicProcedure.input(historyInput).mutation(async ({ input }) => {
+			const state = await manager.earlier(input.key);
+			return input.deferDetails ? linkedCodexHistory(state) : state;
+		}),
 		answer: publicProcedure
 			.input(
 				keyInput.extend({
@@ -182,12 +199,13 @@ export const createCodexSessionRouter = () =>
 			.mutation(({ input }) =>
 				manager.answer(input.key, input.id, input.allow, input.answers),
 			),
-		stream: publicProcedure.input(keyInput).subscription(({ input }) =>
+		stream: publicProcedure.input(historyInput).subscription(({ input }) =>
 			observable<CodexSessionState>((emit) => {
-				const listener = (state: CodexSessionState) => emit.next(state);
+				const listener = (state: CodexSessionState) =>
+					emit.next(input.deferDetails ? linkedCodexHistory(state) : state);
 				manager.on(input.key, listener);
 				const state = manager.get(input.key);
-				if (state) emit.next(state);
+				if (state) listener(state);
 				return () => {
 					manager.off(input.key, listener);
 				};

@@ -68,6 +68,18 @@ test("discovery accepts only computers with a Tailscale IPv4 and excludes self",
 test("reject mismatched providers, sessions, workspaces, operation types and privileged methods", () => {
 	authorize("codexSession.send", ref, input, false);
 	authorize("codexSession.stream", ref, input, true);
+	authorize("codexSession.linkedItem", ref, input, false);
+	expect(() =>
+		authorize("codexSession.linkedItem", ref, input, true),
+	).toThrow();
+	expect(() =>
+		authorize(
+			"codexSession.linkedItem",
+			{ ...ref, provider: "claude" },
+			input,
+			false,
+		),
+	).toThrow();
 	authorize(
 		"claudeSession.limits",
 		{ ...ref, provider: "claude" },

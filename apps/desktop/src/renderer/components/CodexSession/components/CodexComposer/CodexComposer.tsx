@@ -12,6 +12,7 @@ import { AttachmentStrip } from "renderer/components/SessionComposerControls/Att
 import { ComposerImage } from "renderer/components/SessionComposerControls/ComposerImage";
 import { FlowMicrophone } from "renderer/components/SessionComposerControls/FlowMicrophone/FlowMicrophone";
 import { GrowingTextarea } from "renderer/components/SessionComposerControls/GrowingTextarea";
+import { createLinkedOutbox } from "renderer/components/SessionComposerControls/linked-delivery";
 import { MessageQueue } from "renderer/components/SessionComposerControls/MessageQueue/MessageQueue";
 import { useMessageQueue } from "renderer/components/SessionComposerControls/MessageQueue/useMessageQueue";
 import { useQueuedMessageEdit } from "renderer/components/SessionComposerControls/MessageQueue/useQueuedMessageEdit";
@@ -19,15 +20,18 @@ import { sessionModelOptions } from "renderer/components/SessionComposerControls
 import { SessionChangesPill } from "renderer/components/SessionComposerControls/SessionChangesPill";
 import { SessionComposerButtons as SessionComposerSettings } from "renderer/components/SessionComposerControls/SessionComposerButtons/SessionComposerButtons";
 import { useComposerFileDrop } from "renderer/components/SessionComposerControls/useComposerFileDrop";
+import { useLinkedDelivery } from "renderer/components/SessionComposerControls/useLinkedDelivery";
 import {
 	appendFileReference,
 	resolveChatFile,
 } from "renderer/lib/chat-file-attachments";
 import {
+	type CodexDraft,
 	getCodexDraft,
 	subscribeCodexDraft,
 	updateCodexDraft,
 } from "renderer/lib/codex-session/draft";
+import { useLinkedMode } from "renderer/lib/linked-devices/useLinkedMode";
 import { readChatImage } from "renderer/lib/prepare-chat-image";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { requestAccountSwap } from "renderer/stores/claude-account-swap";
@@ -44,6 +48,8 @@ import { IMAGE_LIMIT_MESSAGE, MAX_CHAT_IMAGES } from "shared/image-attachments";
 import { linkedPane } from "shared/linked-devices";
 import { ComputerControl } from "../ComputerControl/ComputerControl";
 import { CODEX_COMMANDS, parseCodexCommand } from "./commands";
+
+const linkedOutbox = createLinkedOutbox<CodexDraft["images"][number]>();
 
 export function CodexComposer({
 	paneId,
@@ -93,12 +99,13 @@ export function CodexComposer({
 			{ transient: Boolean(editor.id) },
 		);
 	const linked = linkedPane(paneId);
+	const remoteMode = useLinkedMode(paneId, "codex");
 	const permission = linked
 		? (state?.permission ?? "default")
 		: (saved.permission ?? defaultCodexPermission());
 	const setPermission = (value: CodexPermission) =>
 		updateCodexDraft(paneId, { permission: value });
-	const plan = saved.plan ?? false;
+	const plan = linked ? !!state?.plan : (saved.plan ?? false);
 	const setPlan = (value: boolean) => updateCodexDraft(paneId, { plan: value });
 	const fast = saved.fast ?? false;
 	const setFast = (value: boolean) =>
@@ -107,7 +114,7 @@ export function CodexComposer({
 			{ fast: value },
 			{ transient: Boolean(editor.id) },
 		);
-	const [sending, setSending] = useState(false);
+	const [submitting, setSending] = useState(false);
 	const [preparing, setPreparing] = useState(0);
 	const pendingAttachments = useRef(0);
 	const [notice, setNotice] = useState("");
@@ -133,6 +140,17 @@ export function CodexComposer({
 	const working = state?.status === "working";
 	const answeringQuestion = state?.approvals.some(isCodexUserQuestion) ?? false;
 	const queue = useMessageQueue(paneId);
+	const delivery = useLinkedDelivery(linkedOutbox, {
+		key: paneId,
+		draft: { text: draft, images },
+		write: (value) => updateCodexDraft(paneId, value),
+		messageId: linked
+			? state?.items.findLast((item) => item.kind === "user")?.id
+			: undefined,
+		queueId: queue.state.entries.at(-1)?.id,
+		onError,
+	});
+	const sending = submitting || delivery.blocked;
 	const editor = useQueuedMessageEdit({
 		key: paneId,
 		queue,
@@ -239,9 +257,9 @@ export function CodexComposer({
 			setMenuDismissed(false);
 			return false;
 		}
-		if (linked && (name === "swap" || name === "permissions"))
+		if (linked && name === "swap")
 			throw new Error(
-				"Change accounts and permissions on the desktop running this conversation.",
+				"Change accounts on the desktop running this conversation.",
 			);
 		if (name === "swap") {
 			requestAccountSwap({
@@ -273,6 +291,7 @@ export function CodexComposer({
 		} else if (name === "permissions") {
 			if (!["default", "read-only", "full-access"].includes(args))
 				throw new Error("Use /permissions default, read-only, or full-access.");
+			if (remoteMode) return remoteMode.change(args);
 			setPermission(args as CodexPermission);
 			setPlan(false);
 			setNotice(`Permissions set to ${args}.`);
@@ -350,6 +369,7 @@ export function CodexComposer({
 	const send = async () => {
 		if (
 			pendingAttachments.current > 0 ||
+			remoteMode?.pending ||
 			sending ||
 			editor.busy ||
 			(!editor.id && !working && state?.status !== "idle") ||
@@ -396,13 +416,20 @@ export function CodexComposer({
 			// Save resolved defaults too, so a later provider default cannot change
 			// the choices this conversation actually used.
 			updateCodexDraft(paneId, { model, effort, fast });
-			if (!answeringQuestion && (working || queue.state.entries.length))
-				await queue.enqueue(prompt);
-			else
-				await electronTrpcClient.codexSession.send.mutate({
-					key: paneId,
-					...prompt,
-				});
+			const queued =
+				!answeringQuestion && (working || queue.state.entries.length > 0);
+			const dispatch = () =>
+				queued
+					? queue.enqueue(prompt)
+					: electronTrpcClient.codexSession.send.mutate({
+							key: paneId,
+							...prompt,
+						});
+			if (delivery.submit) {
+				await delivery.submit(dispatch, queued);
+				return;
+			}
+			await dispatch();
 			// Do not erase a follow-up the user typed while Codex accepted the turn.
 			const current = getCodexDraft(paneId);
 			updateCodexDraft(paneId, {
@@ -417,6 +444,7 @@ export function CodexComposer({
 	};
 	return (
 		<div className="session-composer-area">
+			{delivery.feedback}
 			<SessionChangesPill changes={changes} provider="codex" />
 			{notice && (
 				<output className="codex-command-notice">
@@ -602,7 +630,8 @@ export function CodexComposer({
 								),
 							);
 						}}
-						mode={plan ? "plan" : permission}
+						mode={remoteMode?.mode ?? (plan ? "plan" : permission)}
+						modeHint={remoteMode?.hint}
 						modes={[
 							{
 								id: "default",
@@ -621,7 +650,7 @@ export function CodexComposer({
 								description: "Work without approval prompts",
 								kind: "full",
 							},
-							...(permission === "read-only"
+							...(remoteMode || permission === "read-only"
 								? [
 										{
 											id: "read-only",
@@ -632,8 +661,10 @@ export function CodexComposer({
 								: []),
 						]}
 						onModeChange={
-							linked
-								? undefined
+							remoteMode
+								? remoteMode.disabled
+									? undefined
+									: (value) => void remoteMode.change(value)
 								: (value) => {
 										setPlan(value === "plan");
 										setPermission(
@@ -657,7 +688,7 @@ export function CodexComposer({
 						onEffortChange={setChosenEffort}
 						fast={fast}
 						onFastChange={setFast}
-						disabled={working}
+						disabled={working || remoteMode?.pending}
 					/>
 					<FlowMicrophone
 						paneId={paneId}
@@ -712,6 +743,7 @@ export function CodexComposer({
 						disabled={
 							!working &&
 							(preparing > 0 ||
+								remoteMode?.pending ||
 								sending ||
 								editor.busy ||
 								(!editor.id && state?.status !== "idle") ||

@@ -63,6 +63,14 @@ export class DeviceLinks {
 		this.changed();
 	}
 
+	get continuationPeer() {
+		const { client, desktop, clientPairId } = this.profile;
+		return (
+			desktop?.cacheId ??
+			(client ? (clientPairId ?? client.fingerprint) : undefined)
+		);
+	}
+
 	workspaceUnavailable() {
 		// Drop open file and terminal streams too, not just future RPC calls.
 		this.host?.disconnect();
@@ -163,7 +171,11 @@ export class DeviceLinks {
 					(result) => {
 						this.challenge = undefined;
 						if (result) {
-							this.save({ client: result.pin, hosting: true });
+							this.save({
+								client: result.pin,
+								clientPairId: randomUUID(),
+								hosting: true,
+							});
 							this.endWindow();
 						} else
 							this.pairError =
@@ -368,7 +380,12 @@ export class DeviceLinks {
 	}
 
 	revoke() {
-		this.save({ hosting: false, client: null, keepAwake: false });
+		this.save({
+			hosting: false,
+			client: null,
+			clientPairId: undefined,
+			keepAwake: false,
+		});
 		this.stopHost();
 		this.cancelPairing();
 	}

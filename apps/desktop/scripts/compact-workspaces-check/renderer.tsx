@@ -61,6 +61,7 @@ function Fixture() {
 					active
 					branch="local"
 					onOpen={() => open("workspace")}
+					onDesktopSession={() => setSelection("desktop")}
 				/>
 				{!collapsed && (
 					<CompactSessionRows
@@ -69,7 +70,12 @@ function Fixture() {
 								id: "gs",
 								title: "GS Edits",
 								isActive: true,
-								sessions: [session("gs-pane", "GS Edits")],
+								sessions: [
+									session(
+										"linked_desktop_preview_pane-00000000-0000-4000-8000-000000000081",
+										"GS Edits",
+									),
+								],
 							},
 							{
 								id: "college",

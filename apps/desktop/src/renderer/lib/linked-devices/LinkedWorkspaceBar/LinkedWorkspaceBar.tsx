@@ -9,6 +9,7 @@ import {
 import { toast } from "@superset/ui/sonner";
 import {
 	ChevronDown,
+	Globe,
 	Monitor,
 	PanelsTopLeft,
 	Pencil,
@@ -20,7 +21,11 @@ import { SiOllama } from "react-icons/si";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { SessionPaneIcon } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/hooks/usePaneRegistry/components/ClaudeSessionPane/SessionPaneIcon";
 import { useSlotElement } from "renderer/routes/_authenticated/_dashboard/v2-workspace/$workspaceId/hooks/useSlotElement";
-import { linkedPaneId, type SessionRef } from "shared/linked-devices";
+import {
+	linkedPaneId,
+	type PreviewTab,
+	type SessionRef,
+} from "shared/linked-devices";
 import { requestSessionRename } from "../rename-actions";
 import { useDeviceLinks } from "../store";
 import "./linked-workspace-bar.css";
@@ -49,11 +54,13 @@ export function LinkedWorkspaceBar({
 	open,
 	onOpenChange,
 	onSelect,
+	onPreview,
 }: {
 	workspaceId: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	onSelect: (ref: SessionRef | SessionRef["provider"]) => void;
+	onPreview?: (ref: SessionRef, preview: PreviewTab) => void;
 }) {
 	const { desktop, online, catalog, error } = useDeviceLinks();
 	const hostSlot = useSlotElement("workspace-topbar-host-slot");
@@ -164,6 +171,37 @@ export function LinkedWorkspaceBar({
 								</DropdownMenuItem>
 							),
 						)}
+						{onPreview &&
+							current?.supportsPreviews &&
+							sessions.some((s) => s.previews?.length) && (
+								<>
+									<DropdownMenuSeparator />
+									<DropdownMenuLabel className="text-xs text-muted-foreground">
+										Previews on {desktop.name}
+									</DropdownMenuLabel>
+									{sessions.flatMap(
+										(ref) =>
+											ref.previews?.map((preview) => (
+												<DropdownMenuItem
+													key={preview.tabId}
+													disabled={!ready}
+													className="gap-2.5"
+													onSelect={() => onPreview(ref, preview)}
+												>
+													<Globe className="size-4 shrink-0" aria-hidden />
+													<span className="min-w-0">
+														<span className="block truncate">
+															{preview.title}
+														</span>
+														<span className="block truncate text-xs text-muted-foreground">
+															{ref.title}
+														</span>
+													</span>
+												</DropdownMenuItem>
+											)) ?? [],
+									)}
+								</>
+							)}
 						{sessions.length > 0 && (
 							<>
 								<DropdownMenuSeparator />

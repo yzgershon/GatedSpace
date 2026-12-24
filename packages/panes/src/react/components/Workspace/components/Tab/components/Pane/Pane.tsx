@@ -24,6 +24,7 @@ import { PaneContextMenu } from "./components/PaneContextMenu";
 import { PANE_DRAG_TYPE, PaneHeader } from "./components/PaneHeader";
 import { PaneOverflowMenu } from "./components/PaneHeader/components/PaneOverflowMenu";
 import { PaneErrorBoundary } from "./PaneErrorBoundary";
+import { useHeaderDensity } from "./useHeaderDensity";
 
 type PaneDropItem = { paneId: string } | { tabId: string; index: number };
 
@@ -106,7 +107,7 @@ function PaneView<TData>({
 	const tabs = store.getState().tabs;
 	const tabPosition = tabs.findIndex((t) => t.id === tab.id);
 
-	const context: RendererContext<TData> = useMemo(() => {
+	const { context, headerActions } = useMemo(() => {
 		const ctx: RendererContext<TData> = {
 			pane: { ...pane, parentDirection },
 			tab: { ...tab, position: tabPosition },
@@ -164,7 +165,7 @@ function PaneView<TData>({
 			/>
 		);
 
-		return ctx;
+		return { context: ctx, headerActions: finalActions };
 	}, [
 		pane,
 		tab,
@@ -193,6 +194,7 @@ function PaneView<TData>({
 	const dropPositionRef = useRef<SplitPosition | null>(null);
 	const [dropPosition, setDropPosition] = useState<SplitPosition | null>(null);
 	const dropRef = useRef<HTMLDivElement>(null);
+	const density = useHeaderDensity(dropRef, !!definition?.compactHeader);
 	/** The pane's box, measured once per hover. See the hover handler. */
 	const hoverRectRef = useRef<DOMRect | null>(null);
 
@@ -341,11 +343,41 @@ function PaneView<TData>({
 	 * has visible buttons. Built from the resolved list rather than its own, so
 	 * the two can never disagree.
 	 */
+	const compact = density === "compact";
+	const kept = definition?.compactHeader?.keepActions;
+	const menuActions = compact
+		? [
+				...headerActions
+					.filter((action) => !kept?.includes(action.key))
+					.map((action) => ({
+						key: `header-${action.key}`,
+						label: action.label ?? action.key,
+						icon:
+							typeof action.icon === "function"
+								? action.icon(context)
+								: action.icon,
+						onSelect: action.onClick,
+					})),
+				...resolvedContextMenuActions,
+			]
+		: resolvedContextMenuActions;
 	const overflowControl = (
 		<PaneOverflowMenu
-			actions={resolvedContextMenuActions}
+			actions={menuActions}
 			context={context}
-			header={menuHeader}
+			header={
+				<>
+					{menuHeader}
+					{density !== "full" &&
+						(headerCenter || (compact && (headerLead || headerExtras))) && (
+							<div className="flex items-center justify-between gap-3 border-b border-border px-2 py-1">
+								{compact && headerLead}
+								{headerCenter}
+								{compact && headerExtras}
+							</div>
+						)}
+				</>
+			}
 		/>
 	);
 	const maximizeControl = !definition?.hideMaximizeControl ? (
@@ -466,17 +498,30 @@ function PaneView<TData>({
 				<PaneHeader
 					title={title}
 					icon={icon}
-					headerLead={headerLead}
+					headerLead={!compact && headerLead}
 					isActive={isActive}
 					titleContent={titleContent}
-					headerExtras={headerExtras}
+					headerExtras={!compact && headerExtras}
 					titleTrailing={titleTrailing}
-					headerCenter={headerCenter}
+					headerCenter={density === "full" && headerCenter}
 					toolbar={toolbar}
 					maximizeControl={maximizeControl}
 					overflowControl={overflowControl}
-					titleActions={context.components.PaneHeaderActions("title")}
-					actionsContent={context.components.PaneHeaderActions()}
+					titleActions={
+						!compact && context.components.PaneHeaderActions("title")
+					}
+					actionsContent={
+						compact ? (
+							<PaneHeaderActions
+								context={context}
+								actions={headerActions.filter((action) =>
+									kept?.includes(action.key),
+								)}
+							/>
+						) : (
+							context.components.PaneHeaderActions()
+						)
+					}
 					paneId={pane.id}
 					onClick={
 						definition?.onHeaderClick

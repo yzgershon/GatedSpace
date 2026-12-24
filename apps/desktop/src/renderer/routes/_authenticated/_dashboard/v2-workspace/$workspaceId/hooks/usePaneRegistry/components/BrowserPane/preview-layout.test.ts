@@ -1,7 +1,34 @@
 import { describe, expect, test } from "bun:test";
+import { measureViewport, previewViewport } from "shared/preview-viewport";
 import { previewLayout } from "./preview-layout";
 
 describe("native browser preview layout", () => {
+	test("the laptop sets the CSS viewport while the desktop fits the full raster in its bounds", () => {
+		const viewport = measureViewport(810, 560, 2);
+		for (const dpr of [1, 1.25, 2]) {
+			const layout = previewLayout(
+				{ left: 0, top: 0, width: 270, height: 500 },
+				[{ left: 10, top: 0, width: 260, height: 500 }],
+				"responsive",
+				"portrait",
+				viewport,
+				viewport.density / dpr,
+			);
+			expect(layout.width).toBe(270);
+			expect((layout.width / layout.transform) * dpr).toBeCloseTo(1620);
+			expect((layout.height / layout.transform) * dpr).toBeCloseTo(1120);
+			expect(layout.clipPath).toEndWith(`${10 / layout.transform}px)`);
+		}
+	});
+	test("huge panels reduce raster density without changing breakpoints", () => {
+		for (const width of [300, 600, 1280, 2410, 4060, 8100]) {
+			for (const height of [150, 660, 1440, 2400, 6100]) {
+				const viewport = measureViewport(width, height, 3);
+				expect(previewViewport.safeParse(viewport).success).toBe(true);
+				expect(viewport.width).toBe(Math.min(width, 4096));
+			}
+		}
+	});
 	test("fits desktop without cropping either dimension", () => {
 		const layout = previewLayout(
 			{ left: 100, top: 50, width: 640, height: 300 },

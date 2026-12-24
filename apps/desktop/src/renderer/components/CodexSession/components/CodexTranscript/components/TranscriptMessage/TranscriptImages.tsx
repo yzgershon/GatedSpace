@@ -2,6 +2,13 @@ import { useEffect, useState } from "react";
 import { ComposerImage } from "renderer/components/SessionComposerControls/ComposerImage";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import type { CodexItem } from "shared/codex-session/types";
+import { LinkedItem } from "../LinkedItem/LinkedItem";
+
+// The same pinned prompt is also used for Claude, which has no Codex turn ID.
+export type TranscriptImageItem = Pick<
+	CodexItem,
+	"id" | "images" | "imagePaths" | "linkedDetails"
+> & { turnId?: string };
 
 function LocalImage({
 	sessionKey,
@@ -45,13 +52,36 @@ export function TranscriptImages({
 	sessionKey,
 	limit,
 }: {
-	item: Pick<CodexItem, "id" | "images" | "imagePaths">;
+	item: TranscriptImageItem;
 	sessionKey?: string;
 	limit?: number;
 }) {
-	if (!item.images?.length && !item.imagePaths?.length) return null;
+	const linked = item.linkedDetails;
+	const count = linked?.imageCount ?? item.images?.length ?? 0;
+	if (!count && !item.imagePaths?.length) return null;
 	return (
 		<div className="codex-message-images">
+			{linked &&
+				sessionKey &&
+				Array.from({ length: Math.min(count, limit ?? count) }, (_, index) => (
+					<LinkedItem
+						key={`${item.id}:${index}`}
+						sessionKey={sessionKey}
+						threadId={linked.threadId}
+						itemId={item.id}
+						turnId={item.turnId ?? ""}
+						imageIndex={index}
+					>
+						{(full) =>
+							full.images?.[0] && (
+								<ComposerImage
+									name={`Image ${index + 1}`}
+									source={full.images[0]}
+								/>
+							)
+						}
+					</LinkedItem>
+				))}
 			{item.images?.slice(0, limit).map((source, index) => (
 				<ComposerImage
 					key={`${index}:${source.slice(-60)}`}
@@ -63,9 +93,7 @@ export function TranscriptImages({
 				item.imagePaths
 					?.slice(
 						0,
-						limit === undefined
-							? undefined
-							: Math.max(0, limit - (item.images?.length ?? 0)),
+						limit === undefined ? undefined : Math.max(0, limit - count),
 					)
 					.map((path, index) => (
 						<LocalImage
