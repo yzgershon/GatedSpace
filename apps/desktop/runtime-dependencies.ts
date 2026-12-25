@@ -50,6 +50,30 @@ export const nonRuntimeArtifactExcludes = [
 const packagedArch =
 	(process.env.TARGET_ARCH ?? process.arch) === "x64" ? "x64" : "arm64";
 const otherPackagedArch = packagedArch === "x64" ? "arm64" : "x64";
+const packagedPlatform = process.env.TARGET_PLATFORM ?? process.platform;
+
+// A native module may be included both by dependency discovery and by an
+// explicit copy. Apply the same target filter to both paths.
+function ptyExcludes(platform: string, other: string) {
+	if (platform === "darwin")
+		return [
+			"!prebuilds/win32-*/**",
+			`!prebuilds/darwin-${other}/**`,
+			"!third_party/conpty/**",
+		];
+	if (platform !== "win32") return [];
+	return [
+		"!prebuilds/darwin-*/**",
+		`!prebuilds/win32-${other}/**`,
+		`!third_party/conpty/*/win10-${other}/**`,
+	];
+}
+
+function duckdbExcludes(platform: string, other: string) {
+	return ["win32", "darwin", "linux"].map(
+		(os) => `!node-bindings-${os}-${platform === os ? other : "*"}/**`,
+	);
+}
 
 // `excludes` are relative to the module's own directory, because a from/to copy
 // filters against paths inside `from`. The node_modules-prefixed globs used at
@@ -80,18 +104,41 @@ function copyWholeModule(
  * Windows arch, koffi 73.4 MB across 17 foreign platforms, duckdb 36.2 MB,
  * node-pty 29.9 MB.
  *
- * Safe to do unconditionally because `electron-builder.ts` declares only a
- * `win:` target — there is no mac or linux build to starve. The arch half is
- * driven by TARGET_ARCH, which `build-desktop.yml` sets per matrix job, so
- * each invocation packages exactly one architecture.
- *
- * If a mac or linux target is ever added, this must become platform-aware
- * before it runs, or those builds ship with no loadable binding at all.
+ * Unknown platforms keep their prebuilds. Never apply a Windows filter to
+ * a native Mac build, even if the CPU architectures match.
  */
-export function crossPlatformBinaryExcludes(targetArch: string): string[] {
+export function crossPlatformBinaryExcludes(
+	targetArch: string,
+	platform = packagedPlatform,
+): string[] {
 	const arch = targetArch === "x64" ? "x64" : "arm64";
 	const otherArch = arch === "x64" ? "arm64" : "x64";
 	const base = "**/node_modules";
+	const native = [
+		...ptyExcludes(platform, otherArch).map(
+			(p) => `!${base}/node-pty/${p.slice(1)}`,
+		),
+		...duckdbExcludes(platform, otherArch).map(
+			(p) => `!${base}/@duckdb/${p.slice(1)}`,
+		),
+	];
+	if (platform === "darwin")
+		return [
+			...native,
+			`!${base}/onnxruntime-node/bin/napi-v3/win32/**`,
+			`!${base}/onnxruntime-node/bin/napi-v3/linux/**`,
+			`!${base}/onnxruntime-node/bin/napi-v3/darwin/${otherArch}/**`,
+			...["win32", "linux", "freebsd", "openbsd", "musl"].map(
+				(os) => `!${base}/koffi/build/koffi/${os}_*/**`,
+			),
+			`!${base}/koffi/build/koffi/darwin_${otherArch}/**`,
+			`!${base}/@libsql/darwin-${otherArch}/**`,
+			`!${base}/@ast-grep/napi-darwin-${otherArch}/**`,
+			`!${base}/agent-browser/bin/agent-browser-win32-*`,
+			`!${base}/agent-browser/bin/agent-browser-linux-*`,
+			`!${base}/agent-browser/bin/agent-browser-darwin-${otherArch}`,
+		];
+	if (platform !== "win32") return [];
 	return [
 		// onnxruntime resolves bin/napi-v3/<platform>/<arch> at require time.
 		`!${base}/onnxruntime-node/bin/napi-v3/darwin/**`,
@@ -125,9 +172,7 @@ export function crossPlatformBinaryExcludes(targetArch: string): string[] {
 		 * `third_party/conpty/<version>/win10-<arch>` is a second x64 payload that
 		 * the `prebuilds/` glob never covered.
 		 */
-		`!${base}/node-pty/prebuilds/darwin-*/**`,
-		`!${base}/node-pty/prebuilds/win32-${otherArch}/**`,
-		`!${base}/node-pty/third_party/conpty/*/win10-${otherArch}/**`,
+		...native,
 	];
 }
 
@@ -233,14 +278,10 @@ const externalizedRuntimeModules: ExternalizedRuntimeModule[] = [
 		specifier: "node-pty",
 		materialize: ["node-pty"],
 		packagedCopies: [
-			copyWholeModule("node-pty", [
-				// Only `prebuilds/win32-<arch>` and `build/Release` are ever loaded.
-				// The rest is 29.9 MB of macOS and wrong-arch Windows binaries.
-				// Mirrored into crossPlatformBinaryExcludes — see the note there.
-				"!prebuilds/darwin-*/**",
-				`!prebuilds/win32-${otherPackagedArch}/**`,
-				`!third_party/conpty/*/win10-${otherPackagedArch}/**`,
-			]),
+			copyWholeModule(
+				"node-pty",
+				ptyExcludes(packagedPlatform, otherPackagedArch),
+			),
 		],
 		asarUnpackGlobs: ["**/node_modules/node-pty/**/*"],
 	},
@@ -294,11 +335,10 @@ const externalizedRuntimeModules: ExternalizedRuntimeModule[] = [
 		packagedCopies: [
 			copyWholeModule("@mastra/duckdb"),
 			// Ships a full 36-41 MB binding per arch; only one can ever load.
-			copyWholeModule("@duckdb", [
-				`!node-bindings-win32-${otherPackagedArch}/**`,
-				"!node-bindings-darwin-*/**",
-				"!node-bindings-linux-*/**",
-			]),
+			copyWholeModule(
+				"@duckdb",
+				duckdbExcludes(packagedPlatform, otherPackagedArch),
+			),
 		],
 		asarUnpackGlobs: ["**/node_modules/@duckdb/**/*"],
 	},

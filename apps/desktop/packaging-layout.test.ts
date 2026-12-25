@@ -139,7 +139,7 @@ test("native runtime and loaders survive residue pruning through both packaging 
 	);
 });
 
-async function archiveFixture(extraFiles: string[] = []) {
+async function archiveFixture(extraFiles: string[] = [], mac = false) {
 	const directory = temporary();
 	const source = join(directory, "source");
 	const output = join(directory, "app");
@@ -147,17 +147,31 @@ async function archiveFixture(extraFiles: string[] = []) {
 	put(source, "dist/preload/index.js");
 	put(source, "dist/renderer/index.html");
 	for (const file of extraFiles) put(source, file);
+	const bundle = join(output, mac ? "Resources" : "resources");
 	for (const file of [
-		"bin/superset.exe",
-		"git/cmd/git.exe",
+		...(mac
+			? ["bin/superset"]
+			: ["bin/superset.exe", "git/cmd/git.exe", "flow-dictation/bundle.json"]),
 		"migrations/0001.sql",
 		"host-migrations/0001.sql",
-		"flow-dictation/bundle.json",
 	])
-		put(output, `resources/resources/${file}`);
-	await asar.createPackage(source, join(output, "resources/app.asar"));
+		put(bundle, `resources/${file}`);
+	await asar.createPackage(source, join(bundle, "app.asar"));
 	return output;
 }
+
+test("Mac archives require the native CLI and migrations without Windows dependencies", async () => {
+	const output = await archiveFixture([], true);
+	const verify = () =>
+		verifyPackagedResourceLayout(output, import.meta.dirname, "darwin");
+	expect(verify).not.toThrow();
+	writeFileSync(join(output, "Resources/resources/bin/superset"), "");
+	expect(verify).toThrow("Bundled CLI missing");
+	const duplicate = await archiveFixture(["dist/resources/bin/superset"], true);
+	expect(() =>
+		verifyPackagedResourceLayout(duplicate, import.meta.dirname, "darwin"),
+	).toThrow("Non-runtime or duplicate resource");
+});
 
 test("actual archive verification rejects duplicate tools and maps even if globs regress", async () => {
 	for (const file of [

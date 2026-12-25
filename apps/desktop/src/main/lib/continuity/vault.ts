@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, unlinkSync } from "node:fs";
+import {
+	existsSync,
+	readFileSync,
+	renameSync,
+	statSync,
+	unlinkSync,
+} from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { ensureSecureDir, writeSecureFile } from "../secure-file/secure-file";
@@ -44,6 +50,15 @@ export class SyncVault {
 				"Unlock your operating system's credential storage to use Sync.",
 			);
 		return storage;
+	}
+	// Startup checks account status even in local-only mode. On macOS an
+	// encryption availability check can wait for the login Keychain. Don't
+	// request it when there is no saved account to read. Explicit sign-in
+	// still checks storage before contacting the service.
+	savedAccount() {
+		const file = join(this.directory, "account.vault");
+		if (!statSync(file, { throwIfNoEntry: false })) return null;
+		return this.read().account;
 	}
 	read(): SyncVaultData {
 		const cipher = this.cipher();

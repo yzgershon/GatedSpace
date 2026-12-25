@@ -476,9 +476,13 @@ if (!gotTheLock) {
 		void recoverLocalBackend();
 		void mobileBridge.restore();
 		startSyncScheduler();
-		registerWithMacOSNotificationCenter();
-		requestAppleEventsAccess();
-		requestLocalNetworkAccess();
+		// On a public Mac install, let macOS ask at first use. Opening a
+		// local project does not need an Automation or LAN permission prompt.
+		if (mainEnv.NEXT_PUBLIC_LOCAL_ONLY !== "1") {
+			registerWithMacOSNotificationCenter();
+			requestAppleEventsAccess();
+			requestLocalNetworkAccess();
+		}
 
 		// Must register on both default session and the app's custom partition
 		const previewHandler = (request: Request) =>

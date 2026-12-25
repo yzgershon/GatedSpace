@@ -231,7 +231,7 @@ export function DashboardSidebar({
 			}
 			if (activeWorkspaceId && !isLocalWorkspace) {
 				toast.info(
-					"Open a workspace on this PC to resume a local session. Use Desktop sessions to open a linked conversation.",
+					"Open a workspace on this computer to resume a local session. Use Desktop sessions to open a linked conversation.",
 				);
 				return;
 			}
@@ -293,7 +293,9 @@ export function DashboardSidebar({
 				return;
 			}
 			if (!isLocalWorkspace) {
-				toast.info("Choose a workspace on this PC to resume a local terminal.");
+				toast.info(
+					"Choose a workspace on this computer to resume a local terminal.",
+				);
 				return;
 			}
 			const client = getHostTrpcClient(activeHostUrl);

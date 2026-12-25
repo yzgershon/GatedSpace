@@ -1,7 +1,7 @@
 # First-run setup
 
-New Windows installations open a four-step guide inside the normal GatedSpace
-workspace. This also runs in public, local-only builds; their local identity does
+New Windows and Mac installations open a four-step guide inside the normal GatedSpace
+workspace. This also runs in public, local-only builds. Their local identity does
 not count as a connected GatedSpace account.
 
 1. **Account:** use the existing Continuity browser/device-code flow to create or
@@ -26,8 +26,15 @@ setup later** leaves a resume button. Release highlights wait until setup ends.
 
 ## Agent installation and sign-in
 
-`main/lib/agent-install.ts` owns cancellable installation jobs, using the fixed
-official PowerShell endpoints. It verifies native executable discovery and
+`main/lib/agent-install.ts` owns cancellable installation jobs using the providers’
+official installers. Windows uses PowerShell. On macOS, `main/lib/mac-agents.ts`
+downloads the native shell installer over HTTPS when the user requests setup.
+Mac users can install Git through Apple's Command Line Tools with
+`xcode-select --install`. Claude Code manages its own Mac Keychain entries.
+The account picker asks the native CLI for sign-in status per configuration
+directory and caches only the result in memory.
+
+GatedSpace verifies native executable discovery and
 `--version` before reporting success. Runtime path discovery happens in the app,
 so newly installed tools do not require restarting GatedSpace. Installation does
 not run an interactive agent or change approval settings.
@@ -43,7 +50,7 @@ asks for a browser code, a password input forwards it only to that pending
 process. Codes are not persisted or logged. Canceling, closing, or timing out the
 login stops its owned helper; late callbacks cannot mark it connected.
 
-## Computer control runtime
+## Windows computer control runtime
 
 After a user enables Computer control, missing prerequisites are prepared inside
 GatedSpace. `main/lib/computer-use/runtime.ts` reuses an existing `uvx` or downloads
@@ -63,7 +70,8 @@ Public Account settings uses the actual GatedSpace connection and native agent
 accounts. The stable local user/organization IDs remain internal database
 ownership keys; they are not an editable cloud profile. Connecting or disconnecting
 GatedSpace does not change those IDs or sign the user out of Claude or Codex.
-The sidebar shows the connected account email, or **This PC** while disconnected.
+The sidebar shows the connected account email, or **This PC** or **This Mac**
+while disconnected.
 
 Local project import, reopening, worktree creation/adoption, and workspace renaming
 must not call the disabled Superset cloud API. Regression coverage lives in

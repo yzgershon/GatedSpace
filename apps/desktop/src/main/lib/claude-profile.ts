@@ -32,6 +32,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { accountNickname } from "./agent-accounts/codex-profiles";
+import { macClaudeStatus } from "./agent-accounts/mac-claude-status";
 import { inheritClaudeCompaction } from "./claude-compaction/settings";
 import { ensureSecureDir } from "./secure-file";
 
@@ -79,7 +80,20 @@ function readJson(path: string): JsonRecord | null {
 }
 
 function hasCreds(dir: string): boolean {
+	if (process.platform === "darwin") return macClaudeStatus.ready(dir);
 	return existsSync(join(dir, ".credentials.json"));
+}
+
+/** Use at account and setup boundaries before resolving automatic selection. */
+export async function verifiedClaudeProfile(force = false) {
+	if (process.platform === "darwin") {
+		await Promise.all(
+			listClaudeProfiles().map(({ configDir }) =>
+				macClaudeStatus.refresh(configDir, force),
+			),
+		);
+	}
+	return getClaudeProfile();
 }
 
 interface RateLimitWindow {

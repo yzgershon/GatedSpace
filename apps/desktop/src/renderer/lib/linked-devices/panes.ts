@@ -8,6 +8,7 @@ import {
 	linkedPaneId,
 	type SessionRef,
 	sessionRefSchema,
+	supportsOllama,
 } from "shared/linked-devices";
 
 export type PaneLayout = WorkspaceState<PaneViewerData>;
@@ -37,6 +38,7 @@ export function desktopRefs(
 	for (const tab of layout?.tabs ?? []) {
 		for (const pane of Object.values(tab.panes)) {
 			if (pane.kind !== "session" && pane.kind !== "ollama") continue;
+			if (pane.kind === "ollama" && !supportsOllama()) continue;
 			const data = pane.data as SessionPaneData;
 			// A dormant fork hasn't acquired its own conversation ID yet. Never
 			// resume the parent in place of an unlaunched copy.

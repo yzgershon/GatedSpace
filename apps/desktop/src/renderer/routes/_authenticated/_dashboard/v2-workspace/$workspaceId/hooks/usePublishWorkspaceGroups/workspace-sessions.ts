@@ -1,5 +1,6 @@
 import type { Tab } from "@superset/panes";
 import type { WorkspaceSession } from "renderer/stores/workspace-groups";
+import { supportsOllama } from "shared/linked-devices";
 import type {
 	OllamaPaneData,
 	PaneViewerData,
@@ -14,6 +15,7 @@ export function workspaceSessions(
 	return paneIds.flatMap((paneId) => {
 		const pane = tab.panes[paneId];
 		if (pane?.kind !== "session" && pane?.kind !== "ollama") return [];
+		if (pane.kind === "ollama" && !supportsOllama()) return [];
 		return [
 			{
 				paneId,

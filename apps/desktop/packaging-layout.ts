@@ -33,7 +33,12 @@ export const packagedSourceResourceFilter = [
 export function verifyPackagedResourceLayout(
 	appOutDir: string,
 	projectDir: string,
+	platform: "win32" | "darwin" = "win32",
 ) {
+	const bundle = join(
+		appOutDir,
+		platform === "darwin" ? "Resources" : "resources",
+	);
 	const appRequire = createRequire(join(projectDir, "package.json"));
 	const builderRequire = createRequire(
 		appRequire.resolve("electron-builder/package.json"),
@@ -45,7 +50,7 @@ export function verifyPackagedResourceLayout(
 		listPackage(path: string): string[];
 	};
 	const entries = asar
-		.listPackage(join(appOutDir, "resources/app.asar"))
+		.listPackage(join(bundle, "app.asar"))
 		.map((name) => name.replaceAll("\\", "/").replace(/^\/+/, ""));
 	const duplicated = entries.filter(
 		(name) =>
@@ -70,18 +75,28 @@ export function verifyPackagedResourceLayout(
 		0,
 		`Non-runtime or duplicate resource in app.asar: ${duplicated[0]}`,
 	);
-	const resources = join(appOutDir, "resources/resources");
+	const resources = join(bundle, "resources");
 	assert.ok(
-		statSync(join(resources, "bin/superset.exe")).size > 0,
+		statSync(
+			join(
+				resources,
+				platform === "darwin" ? "bin/superset" : "bin/superset.exe",
+			),
+		).size > 0,
 		"Bundled CLI missing",
 	);
-	for (const directory of ["migrations", "host-migrations", "flow-dictation"]) {
+	const required = ["migrations", "host-migrations"];
+	if (platform === "win32") required.push("flow-dictation");
+	for (const directory of required) {
 		assert.ok(
 			readdirSync(join(resources, directory)).length > 0,
 			`Missing ${directory}`,
 		);
 	}
-	if (existsSync(join(projectDir, "dist/resources/git/cmd/git.exe"))) {
+	if (
+		platform === "win32" &&
+		existsSync(join(projectDir, "dist/resources/git/cmd/git.exe"))
+	) {
 		assert.ok(
 			statSync(join(resources, "git/cmd/git.exe")).size > 0,
 			"Bundled Git missing",

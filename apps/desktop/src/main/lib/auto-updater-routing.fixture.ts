@@ -2,7 +2,9 @@
 import { describe, expect, it, mock } from "bun:test";
 import { EventEmitter } from "node:events";
 
-const personal = process.env.GS_UPDATE_TEST_CHANNEL !== "public";
+const mac = process.env.GS_UPDATE_TEST_CHANNEL === "mac";
+const personal = !mac && process.env.GS_UPDATE_TEST_CHANNEL !== "public";
+const openExternal = mock(async (_url: string) => {});
 const quit = mock(() => {});
 const skipConfirmation = mock(() => {});
 const message = mock(async (_options: unknown) => ({ response: 1 }));
@@ -35,6 +37,7 @@ mock.module("electron", () => ({
 		whenReady: () => new Promise(() => {}),
 	},
 	dialog: { showMessageBox: message },
+	shell: { openExternal },
 }));
 mock.module("electron-log/main", () => ({
 	default: { info() {}, warn() {}, error() {}, transports: { file: {} } },
@@ -53,7 +56,9 @@ mock.module("main/index", () => ({
 mock.module("main/lib/app-state", () => ({
 	appState: { data: {}, write: async () => {} },
 }));
-mock.module("shared/constants", () => ({ PLATFORM: { IS_WINDOWS: true } }));
+mock.module("shared/constants", () => ({
+	PLATFORM: { IS_WINDOWS: !mac, IS_MAC: mac },
+}));
 mock.module("./crash-sentinel", () => ({ crashSentinel: { expectExit() {} } }));
 mock.module("./personal-update", () => ({
 	findPersonalUpdate: () => target,
@@ -62,7 +67,27 @@ mock.module("./personal-update", () => ({
 }));
 const api = await import("./auto-updater");
 
-describe(`${personal ? "personal" : "public"} updater routing`, () => {
+describe(`${process.env.GS_UPDATE_TEST_CHANNEL} updater routing`, () => {
+	if (mac) {
+		it("keeps Mac updates manual and never reads the Windows feed", async () => {
+			api.checkForUpdates();
+			await api.checkForUpdatesInteractive();
+			expect(message.mock.calls[0]?.[0]).toMatchObject({
+				title: "GatedSpace for Mac",
+			});
+			expect(openExternal).not.toHaveBeenCalled();
+			message.mockResolvedValueOnce({ response: 0 });
+			await api.checkForUpdatesInteractive();
+			expect(openExternal).toHaveBeenCalledWith(
+				"https://github.com/yzgershon/GatedSpace/releases",
+			);
+			expect(publicCheck).not.toHaveBeenCalled();
+			expect(publicInstall).not.toHaveBeenCalled();
+			expect(setFeedURL).not.toHaveBeenCalled();
+			expect(launch).not.toHaveBeenCalled();
+		});
+		return;
+	}
 	it("checks the correct source through the shared update action", async () => {
 		api.checkForUpdates();
 		await Promise.resolve();

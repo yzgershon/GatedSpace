@@ -6,11 +6,13 @@ import {
 	addClaudeProfile,
 	getClaudeProfile,
 	renameClaudeProfile,
+	verifiedClaudeProfile,
 } from "../claude-profile";
 import { CodexTransport } from "../codex-session/transport";
 import { ensureSecureDir, secureExistingFile } from "../secure-file";
 import { ClaudeBrowserLogin } from "./claude-login";
 import { accountNickname, codexProfiles } from "./codex-profiles";
+import { macClaudeStatus } from "./mac-claude-status";
 
 export type AccountProvider = "claude" | "codex";
 export interface AccountLogin {
@@ -65,6 +67,8 @@ export class AgentAccounts {
 		this.claudeLogin.submitCode(code);
 	}
 	async begin(provider: AccountProvider, nickname: string, accountId?: string) {
+		if (provider === "claude" && accountId && process.platform === "darwin")
+			await verifiedClaudeProfile(true);
 		if (this.job && ["starting", "waiting"].includes(this.job.status))
 			throw new Error("Finish or cancel the current sign-in first.");
 		let home: string;
@@ -89,6 +93,14 @@ export class AgentAccounts {
 			if (profile.ready)
 				throw new Error(
 					"This account is already connected. Add a new account to sign in as someone else.",
+				);
+			if (
+				accountId &&
+				process.platform === "darwin" &&
+				!macClaudeStatus.signedOut(profile.configDir)
+			)
+				throw new Error(
+					"Could not verify this Claude Code profile. Recheck your sign-in before trying again.",
 				);
 			home = profile.configDir;
 			id = profile.id;
@@ -222,6 +234,7 @@ export class AgentAccounts {
 		job.status = "waiting";
 		await login.run();
 		if (this.job !== job || job.status !== "waiting") return;
+		if (process.platform === "darwin") macClaudeStatus.connected(home);
 		secureExistingFile(join(home, ".credentials.json"));
 		this.finish(job, "connected");
 	}

@@ -139,7 +139,7 @@ export function LinkedComputers() {
 							</Button>
 						</div>
 						{computers.length === 0 && (
-							<p>No other Windows computers found on Tailscale.</p>
+							<p>No other computers found on Tailscale.</p>
 						)}
 						{computers.map((pc) => (
 							<div key={pc.id} className="flex items-center gap-3">

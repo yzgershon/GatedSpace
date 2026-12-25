@@ -1,26 +1,61 @@
 # Releasing GatedSpace
 
-GatedSpace is a Windows-focused fork of Superset. A change usually reaches users
-two ways, and **most changes want BOTH** unless you were told to scope it to one:
+GatedSpace publishes [Mac installers](#mac-installers) separately from its Windows channels.
+For Windows, respect the requested release scope.
 
 1. **Public Windows x64** — the installer published on GitHub for the public update feed.
 2. **Personal Windows ARM64** — a build for the maintainer's own machine, updated
    from the local release folder through the app's Update button.
 
-## Use the right command — there are two, and they are different
+## Choose a release workflow
 
 | Command | What it's for | Use it for GatedSpace? |
 |---|---|---|
-| `bun run ship` | THIS fork's public releases → `yzgershon/GatedSpace` | ✅ **yes — this is how GatedSpace ships** |
+| `bun run ship` | Public Windows x64 releases → `yzgershon/GatedSpace` | Windows |
+| [Build and test GatedSpace for Mac](../.github/workflows/build-macos.yml) | Intel and Apple silicon DMGs | macOS |
 | `bun run release` | Upstream Superset's release flow (dedicated release branch) | ❌ not for GatedSpace public releases |
 
-If you remember one thing: **public GatedSpace releases go out with `bun run ship`.**
-`bun run release` is inherited from upstream and is the usual source of "how do I
-ship this?" confusion.
+## Mac installers
+
+The public Mac release has its own `mac-v<version>` tag and keeps GitHub's
+**Latest** slot available for the Windows update feed. Use the unified version
+already in the tested source. Never move a published tag or replace an existing
+download in place.
+
+1. Start with a clean, reviewed snapshot descended from public `origin/main`.
+   Keep private branch history, ignored files, local accounts and `.env` files
+   outside the snapshot. Run `bun run check:versions`, `bun run lint`, the
+   desktop typecheck and the relevant tests. Only push the reviewed public history.
+2. Dispatch **Build and test GatedSpace for Mac** on that ref, or push the
+   snapshot to a `mac-build-<version>` branch. The read-only workflow builds
+   natively on macOS 15 for each CPU. Follow the [workflow](../.github/workflows/build-macos.yml)
+   for local build commands on a Mac with the matching CPU, Node.js, the pinned
+   Bun version and Apple's Command Line Tools. Run the install tests only on an
+   ephemeral runner. They install the official agent CLIs under a disposable home,
+   use no provider credentials and stop before sign-in.
+3. Require **both** jobs to pass. Inspect the signing, architecture, native
+   module, zsh, project, onboarding, agent setup and reload results. Download
+   `mac-installer-x64` and `mac-installer-arm64` with `gh run download` and
+   check each DMG against its SHA-256 sidecar. Keep test logs and screenshots
+   outside release assets. Record the Actions run ID and exact source SHA.
+4. Tag the tested public commit `mac-v<version>` and create a **draft** with
+   `gh release create --verify-tag --draft --latest=false`. Include the two
+   DMGs and their checksums, CPU selection, minimum macOS version, Git setup,
+   manual updates and the ad-hoc signature disclosure. Verify draft downloads
+   and tag SHA before authorized publication. Publish with `--latest=false`.
+5. Verify the public links and digests again without authentication, check
+   `releases/latest/download/latest.yml` still points to the intended Windows
+   release, then update the [Mac download links](../README.md#mac).
+
+This workflow explicitly selects ad-hoc signing. It requires no signing secrets
+and performs no Apple notarization. Gatekeeper can ask for first-launch approval.
+For a future Developer ID release, configure a signing identity and notarization
+on a trusted runner, change the signature assertions, and verify Gatekeeper
+assessment and ticket stapling before publishing. Never disable Gatekeeper.
 
 ---
 
-## 1. Public release — `bun run ship`
+## 1. Public Windows release — `bun run ship`
 
 From the repo root, on branch `windows-port`, with a clean tracked working tree:
 

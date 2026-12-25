@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { PLATFORM } from "renderer/hotkeys/registry";
 import { LOCAL_ORG_ID } from "renderer/lib/local-mode";
 import {
 	directProjectNames,
@@ -70,7 +71,11 @@ describe("direct workspaces", () => {
 	test("a public local project is identified separately from a paired PC", () => {
 		expect(
 			directWorkspaceHost({ ...row, hostId: "laptop-id" }, ...pair),
-		).toEqual({ name: "This PC", isOnline: true, linked: false });
+		).toEqual({
+			name: PLATFORM === "mac" ? "This Mac" : "This PC",
+			isOnline: true,
+			linked: false,
+		});
 		expect(directWorkspaceHost(row, row.hostId, false)).toBeNull();
 	});
 	test("ignore unpaired, foreign and cloud rows even with a matching project ID", () => {

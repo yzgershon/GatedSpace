@@ -4,7 +4,7 @@
 
 # GatedSpace
 
-### An agentic development environment for Windows
+### An agentic development environment for Windows and macOS
 
 Bring Claude Code, Codex, your terminal, and a browser into one workspace.
 Follow edits in Live code, work with agents side by side, and keep each
@@ -17,9 +17,11 @@ Gemini and Copilot, can run in terminal panes.
 [![Downloads](https://img.shields.io/github/downloads/yzgershon/GatedSpace/total?color=2b4fd7)](https://github.com/yzgershon/GatedSpace/releases)
 [![CI](https://github.com/yzgershon/GatedSpace/actions/workflows/ci.yml/badge.svg)](https://github.com/yzgershon/GatedSpace/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/Windows%2010%2F11-x64-0078D6)](https://github.com/yzgershon/GatedSpace/releases/latest)
+[![Mac](https://img.shields.io/badge/macOS%2015%2B-Intel%20%7C%20Apple%20silicon-24292f)](https://github.com/yzgershon/GatedSpace/releases/tag/mac-v1.18.85)
 [![License](https://img.shields.io/badge/license-Elastic%202.0-blue)](./LICENSE.md)
 
-[**Download**](https://github.com/yzgershon/GatedSpace/releases/latest) &nbsp;&bull;&nbsp;
+[**Windows**](#windows) &nbsp;&bull;&nbsp;
+[**Mac**](#mac) &nbsp;&bull;&nbsp;
 [What it does](#what-it-does) &nbsp;&bull;&nbsp;
 [Build from source](#build-from-source) &nbsp;&bull;&nbsp;
 [Report an issue](https://github.com/yzgershon/GatedSpace/issues)
@@ -34,14 +36,32 @@ Gemini and Copilot, can run in terminal panes.
 
 ## Download
 
+### Mac
+
+Choose **Apple menu → About This Mac**. Look for **Processor** or **Chip** and check that you're running macOS 15 Sequoia or later.
+
+| What you see | GatedSpace 1.18.85 |
+|---|---|
+| Intel Core, including the [16-inch MacBook Pro from 2019](https://support.apple.com/en-us/111932) | [Download for Intel (x64)](https://github.com/yzgershon/GatedSpace/releases/download/mac-v1.18.85/GatedSpace-1.18.85-mac-x64.dmg) |
+| Apple M-series | [Download for Apple silicon (arm64)](https://github.com/yzgershon/GatedSpace/releases/download/mac-v1.18.85/GatedSpace-1.18.85-mac-arm64.dmg) |
+
+1. If you need Git, run `xcode-select --install` in Terminal and finish [Apple’s Command Line Tools setup](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools). Full Xcode, Homebrew, Node.js and Bun are unnecessary for the packaged app.
+2. Open the disk image, drag **GatedSpace** into **Applications**, then eject the image. Launch GatedSpace from Applications.
+3. These builds are **ad-hoc signed** and lack Apple notarization. If macOS cannot verify the developer, check the [release and checksums](https://github.com/yzgershon/GatedSpace/releases/tag/mac-v1.18.85). Only if you trust the download, follow [Apple’s instructions](https://support.apple.com/en-us/102445) to choose **System Settings → Privacy & Security → Open Anyway** after trying to open the app. Stop if the file is damaged or macOS reports malware.
+4. Choose **Use this Mac without an account** to work locally. Select **Install & connect** for Codex or Claude Code, then sign in with your provider. You can also skip setup and open a folder.
+
+Install Mac updates manually from [Releases](https://github.com/yzgershon/GatedSpace/releases). Quit the app and replace the copy in Applications. The Ollama pane, offline Flow dictation and GatedSpace computer control are available on Windows only.
+
+### Windows
+
 Download the [Windows x64 installer](https://github.com/yzgershon/GatedSpace/releases/latest/download/GatedSpace-x64.exe) for Intel or AMD PCs.
 For the last native Windows ARM64 installer, see [release 1.18.71](https://github.com/yzgershon/GatedSpace/releases/tag/desktop-v1.18.71).
 
-The app auto-updates from this repository's releases after install.
+The public Windows x64 app auto-updates from this repository's releases after install.
 
 ### "Windows protected your PC"?
 
-The installers are not code-signed yet, so SmartScreen shows a warning on first
+The Windows installers are unsigned, so SmartScreen may show a warning on first
 run. Click **More info**, then **Run anyway**. Every installer is built from
 this repository's source by GitHub Actions, and you can audit the exact build in
 the [Actions tab](https://github.com/yzgershon/GatedSpace/actions).
@@ -76,45 +96,47 @@ the [Actions tab](https://github.com/yzgershon/GatedSpace/actions).
 
 ## How it relates to Superset
 
-GatedSpace is a Windows port of [Superset](https://github.com/superset-sh/superset)
+GatedSpace is a fork of [Superset](https://github.com/superset-sh/superset)
 (see [NOTICE.md](./NOTICE.md); this project is not affiliated with Superset, Inc.).
 
 | | Superset (upstream) | GatedSpace |
 |---|---|---|
-| Platforms | macOS, Linux | Windows 10/11, x64 |
+| Platforms | macOS, Linux | Windows 10/11 x64 and macOS 15+ Intel and Apple silicon |
 | Account | Sign-in + cloud backend | None. Fully local |
 | Price | Free tier + paid plans | Free. Every feature unlocked |
 
 ## Requirements
 
-- **Windows 10/11**, x64.
-- **Your own ChatGPT or Claude account** and an internet connection for agent work.
+- **Windows 10/11** on x64 or **macOS 15+** on Intel or Apple silicon.
+- **Your own ChatGPT or Claude account** with access to the selected agent and an internet connection for cloud agent work.
 
-Public installers include Git for local project history. You do not need to
-install Git, configure a Git identity, or create a GatedSpace account to open a
-project. Existing Git installations and repositories are supported.
+Windows bundles Git. Mac uses the Git installation on your computer. Both support
+existing repositories and can open a local project without a GitHub account or
+configured Git identity.
 
 ### First run
 
-1. Open GatedSpace. The **This PC** profile opens the setup screen directly.
-2. Choose **Set up** beside Codex or Claude Code. GatedSpace runs the official
-   installer, then opens the provider's sign-in in your browser. If the tool is
-   already installed, choose **Sign in**. Use **Recheck** to refresh installation
-   status; an installed tool still needs your own provider sign-in.
+1. Open GatedSpace and follow the setup screen. A GatedSpace account is optional.
+2. Choose **Install & connect** beside [Codex](https://github.com/openai/codex)
+   or [Claude Code](https://code.claude.com/docs/en/setup). GatedSpace runs the official
+   installer and offers browser sign-in. If the CLI is already installed, choose
+   **Connect account**. Use **Recheck** to refresh installation status.
 3. Choose **Open folder** or **New project**. GatedSpace prepares local history
    when needed without uploading or committing your existing files.
 
-Return to setup through **This PC** > **Set up agents**. Public releases do not
+Return to setup through **Settings → Account → Agent accounts**. Public releases do not
 require a GatedSpace cloud sign-in or an Electron account callback. Native agent
 installs are detected without restarting GatedSpace.
 
 **Optional:** [GitHub CLI](https://cli.github.com/) (`gh`) is used for GitHub
-features such as pull requests and private repositories. Install it with
-`winget install --id GitHub.cli -e`, then run `gh auth login`. It is not required
+features such as pull requests and private repositories. Use the [Mac instructions](https://github.com/cli/cli/blob/trunk/docs/install_macos.md)
+or run `winget install --id GitHub.cli -e` on Windows, then run `gh auth login`. It is not required
 to open a local folder or use an agent. Terminal-based workflows that specifically
 need Bash can use [Git for Windows](https://git-scm.com/download/win).
 
 ## Build from source
+
+For macOS, see the [native Mac build workflow](.github/workflows/build-macos.yml) and [Mac release instructions](docs/RELEASING.md#mac-installers). For Windows, run the following commands.
 
 ```bash
 git clone https://github.com/yzgershon/GatedSpace.git

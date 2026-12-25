@@ -9,8 +9,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { ensureInitialGitCommit } from "../../../packages/shared/src/initial-git-commit";
-import { checkPackagedOllama } from "./lib/check-packaged-ollama";
+import { checkPackagedLauncher } from "./lib/check-packaged-launcher";
+import { checkPackagedMacAgents } from "./lib/check-packaged-mac-agents";
 import { packagedRouteReload } from "./lib/packaged-navigation";
 
 if (process.env.GITHUB_ACTIONS !== "true")
@@ -18,12 +20,19 @@ if (process.env.GITHUB_ACTIONS !== "true")
 		"Packaged startup smoke test requires an ephemeral GitHub runner",
 	);
 const arch = process.env.TARGET_ARCH ?? process.arch;
-const unpacked = resolve(
-	"release",
-	arch === "arm64" ? "win-arm64-unpacked" : "win-unpacked",
-);
-const exe = join(unpacked, "GatedSpace.exe");
-const git = join(unpacked, "resources/resources/git/cmd/git.exe");
+const mac = process.platform === "darwin";
+if (mac && !process.env.MAC_TEST_APP)
+	throw new Error("Set MAC_TEST_APP to the app copied from the mounted DMG");
+const unpacked = mac
+	? resolve(process.env.MAC_TEST_APP ?? "", "Contents")
+	: resolve(
+			"release",
+			arch === "arm64" ? "win-arm64-unpacked" : "win-unpacked",
+		);
+const exe = join(unpacked, mac ? "MacOS/GatedSpace" : "GatedSpace.exe");
+const git = mac
+	? "/usr/bin/git"
+	: join(unpacked, "resources/resources/git/cmd/git.exe");
 if (!existsSync(exe) || !existsSync(git))
 	throw new Error("Packaged app or private Git missing");
 const root = mkdtempSync(join(tmpdir(), "gatedspace-public-smoke-"));
@@ -37,7 +46,9 @@ const env: NodeJS.ProcessEnv = {
 	SUPERSET_HOME_DIR: home,
 	APPDATA: join(root, "Roaming"),
 	LOCALAPPDATA: join(root, "Local"),
-	PATH: `${process.env.SystemRoot}\\System32;${process.env.SystemRoot};${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0`,
+	PATH: mac
+		? "/usr/bin:/bin:/usr/sbin:/sbin"
+		: `${process.env.SystemRoot}\\System32;${process.env.SystemRoot};${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0`,
 	GIT_CONFIG_GLOBAL: join(root, "empty.gitconfig"),
 	GIT_CONFIG_NOSYSTEM: "1",
 };
@@ -75,7 +86,9 @@ if ((await raw(["ls-tree", "--name-only", "HEAD"])).trim())
 if (!(await raw(["diff", "--cached", "--name-only"])).includes("keep.txt"))
 	throw new Error("Initial checkpoint changed staged work");
 console.log(
-	"PASS private Git without system Git or configured identity; staged files preserved",
+	mac
+		? "PASS Apple Git with no configured identity preserves staged files"
+		: "PASS private Git without system Git or configured identity; staged files preserved",
 );
 
 const port = 19000 + Math.floor(Math.random() * 10000);
@@ -106,13 +119,24 @@ try {
 				await fetch(`http://127.0.0.1:${port}/json`, {
 					signal: AbortSignal.timeout(1000),
 				})
-			).json()) as { type: string; webSocketDebuggerUrl: string }[];
-			target = tabs.find((tab) => tab.type === "page");
+			).json()) as {
+				type: string;
+				url: string;
+				webSocketDebuggerUrl: string;
+			}[];
+			// An empty Electron target may be visible before the application
+			// commits its first document. Only inspect our packaged window.
+			target = tabs.find(
+				(tab) =>
+					tab.type === "page" &&
+					tab.url.startsWith("file:") &&
+					tab.url.includes("/renderer/index.html"),
+			);
 		} catch {
 			/* Wait for Chromium. */
 		}
 		if (target) break;
-		await Bun.sleep(1000);
+		await delay(1000);
 	}
 	if (!target) throw new Error("Packaged renderer did not start");
 	socket = new WebSocket(target.webSocketDebuggerUrl);
@@ -128,10 +152,13 @@ try {
 	const evaluate = (expression: string) =>
 		new Promise<unknown>((ok, fail) => {
 			const request = ++id;
-			const timer = setTimeout(() => {
-				socket?.removeEventListener("message", listener);
-				fail(new Error("Renderer evaluation timed out"));
-			}, 10000);
+			const timer = setTimeout(
+				() => {
+					socket?.removeEventListener("message", listener);
+					fail(new Error("Renderer evaluation timed out"));
+				},
+				mac ? 30_000 : 10_000,
+			);
 			const listener = (event: MessageEvent) => {
 				const reply = JSON.parse(String(event.data));
 				if (reply.id !== request) return;
@@ -159,7 +186,7 @@ try {
 			lastText = text;
 			if (text.includes("Your space to build") && text.includes("Open folder"))
 				return;
-			await Bun.sleep(1000);
+			await delay(1000);
 		}
 		writeFileSync(
 			resolve(`release/public-smoke-${arch}-screen.json`),
@@ -172,6 +199,13 @@ try {
 		throw new Error("Clean profile did not reach public setup");
 	};
 	await ready();
+	if (
+		mac &&
+		!(await evaluate(
+			"document.body.textContent.includes('xcode-select --install')",
+		))
+	)
+		throw new Error("Missing Git setup instructions for Finder launches");
 	console.log(
 		"PASS clean profile reaches setup with no GatedSpace/cloud sign-in",
 	);
@@ -185,7 +219,7 @@ try {
 				)
 			)
 				return;
-			await Bun.sleep(500);
+			await delay(500);
 		}
 		throw new Error(`First-run setup did not show ${label}`);
 	};
@@ -198,7 +232,9 @@ try {
 		if (!clicked) throw new Error(`Setup button unavailable: ${label}`);
 	};
 	await waitForSetup("Make yourself at home");
-	await clickButton("Use this PC without an account");
+	await clickButton(
+		mac ? "Use this Mac without an account" : "Use this PC without an account",
+	);
 	await waitForSetup("Connect your first agent");
 	await clickButton("Finish setup later · your progress is saved");
 	console.log(
@@ -208,8 +244,7 @@ try {
 		home,
 		"host/00000000-0000-4000-8000-000000000002/manifest.json",
 	);
-	for (let i = 0; i < 80 && !existsSync(manifestFile); i++)
-		await Bun.sleep(250);
+	for (let i = 0; i < 80 && !existsSync(manifestFile); i++) await delay(250);
 	if (!existsSync(manifestFile)) throw new Error("Local backend did not start");
 	const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
 	const plain = join(root, "Plain folder");
@@ -302,7 +337,7 @@ try {
 		"localStorage.setItem('gatedspace:auth-mode','cloud'); location.hash='/workspaces'; true",
 	);
 	await evaluate("setTimeout(()=>location.reload(),50); true");
-	await Bun.sleep(1500);
+	await delay(1500);
 	await ready();
 	console.log(
 		"PASS old cloud preference cannot strand public installs at sign-in",
@@ -319,7 +354,7 @@ try {
 			) {
 				throw new Error(`${description}: ${text.slice(-5000)}`);
 			}
-			await Bun.sleep(500);
+			await delay(500);
 		}
 		throw new Error(
 			`${description}: ${String(await evaluate("document.body?.innerText ?? ''")).slice(-5000)}`,
@@ -327,13 +362,13 @@ try {
 	};
 	const navigate = async (path: string) => {
 		await evaluate(packagedRouteReload(path));
-		await Bun.sleep(1500);
+		await delay(1500);
 	};
 	const selectedLayout = (label: string) =>
 		`document.querySelector('button[aria-label="${label}"][aria-pressed="true"]') !== null`;
 	await navigate("/settings/account");
 	await waitFor(
-		`document.body.innerText.includes('GatedSpace account') && document.body.innerText.includes('Agent accounts') && document.body.innerText.includes('Claude Code on this PC') && document.body.innerText.includes('Codex on this PC')`,
+		`document.body.innerText.includes('GatedSpace account') && document.body.innerText.includes('Agent accounts') && document.body.innerText.includes('Claude Code on this ${mac ? "Mac" : "PC"}') && document.body.innerText.includes('Codex on this ${mac ? "Mac" : "PC"}')`,
 		"Public Account settings must offer real GatedSpace and agent connections",
 	);
 	if (
@@ -348,6 +383,13 @@ try {
 	console.log(
 		"PASS public Account settings excludes the placeholder cloud profile",
 	);
+	if (mac)
+		await checkPackagedMacAgents(
+			evaluate,
+			waitFor,
+			() => navigate("/settings/account"),
+			root,
+		);
 	await navigate("/settings/appearance");
 	await waitFor(
 		selectedLayout("Liquid Glass"),
@@ -383,8 +425,12 @@ try {
 	console.log(
 		"PASS Liquid Glass workspace shell renders after leaving Settings",
 	);
-	await checkPackagedOllama(evaluate, waitFor);
-	console.log("PASS New tab opens Ollama and restores it after reload");
+	await checkPackagedLauncher(evaluate, waitFor);
+	console.log(
+		mac
+			? "PASS Mac launcher offers Codex and Claude without Ollama after reload"
+			: "PASS New tab opens Ollama and restores it after reload",
+	);
 	writeFileSync(
 		resolve(`release/public-smoke-${arch}.json`),
 		JSON.stringify(
@@ -392,7 +438,8 @@ try {
 				arch,
 				passed: true,
 				checks: [
-					"private-git",
+					mac ? "apple-git" : "private-git",
+					...(mac ? ["install-codex-cli", "install-claude-code"] : []),
 					"clean-profile",
 					"guided-first-run-without-cloud-account",
 					"public-account-and-agent-settings",
@@ -403,16 +450,57 @@ try {
 					"layout-switch-and-persist",
 					"local-project-settings",
 					"liquid-glass-workspace-shell",
-					"open-and-restore-ollama-pane",
+					mac ? "mac-agent-launcher-no-ollama" : "open-and-restore-ollama-pane",
 				],
 			},
 			null,
 			2,
 		),
 	);
+} catch (error) {
+	// On a headless Mac an OS dialog can stall Chromium before CDP can
+	// retrieve the page. Record only native frame names from our test app,
+	// never print the profile, backend manifest, or full process arguments.
+	if (
+		mac &&
+		child.pid &&
+		child.exitCode === null &&
+		error instanceof Error &&
+		error.message === "Renderer evaluation timed out"
+	) {
+		const report = join(root, "startup.sample");
+		const sampled = spawnSync(
+			"/usr/bin/sample",
+			[String(child.pid), "1", "25", "-file", report],
+			{ timeout: 60_000, stdio: "ignore" },
+		);
+		if (sampled.status === 0 && existsSync(report)) {
+			const lines =
+				readFileSync(report, "utf8").split("Call graph:")[1]?.split("\n") ?? [];
+			const nextThread = lines.findIndex(
+				(line, i) => i > 1 && /Thread_/.test(line),
+			);
+			const frames = lines
+				.slice(1, nextThread > 1 ? nextThread : 200)
+				.filter(
+					(line) =>
+						line.includes("(in ") && !line.includes("(in Electron Framework)"),
+				)
+				.map((line) =>
+					line
+						.replace(/^[+!:|\s]*\d+\s+/, "")
+						.split("  (in ")[0]
+						.slice(0, 120),
+				);
+			console.error("Mac startup main thread", frames.slice(-24));
+		}
+	}
+	process.exitCode = 1;
+	throw error;
 } finally {
 	socket?.close();
-	if (child.pid && child.exitCode === null)
+	if (mac && child.exitCode === null) child.kill();
+	else if (child.pid && child.exitCode === null)
 		spawnSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], {
 			windowsHide: true,
 			stdio: "ignore",

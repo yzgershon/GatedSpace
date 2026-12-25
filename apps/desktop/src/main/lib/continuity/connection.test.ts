@@ -51,6 +51,26 @@ function setup() {
 	return { vault, approval, connection, calls };
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+test("a fresh local launch never touches Keychain, but sign-in and saved vaults require it", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "gatedspace-first-run-"));
+	dirs.push(dir);
+	let calls = 0;
+	const unavailable = new SyncVault(dir, () => {
+		calls++;
+		throw new Error("Keychain unavailable");
+	});
+	const connection = new SyncConnection(unavailable);
+	expect(connection.status().account).toBeNull();
+	expect(calls).toBe(0);
+	await expect(connection.begin()).rejects.toThrow("Keychain unavailable");
+	expect(calls).toBe(1);
+	const storage = testStorage();
+	const saved = new SyncVault(dir, () => storage);
+	saved.write(saved.read());
+	expect(() => connection.status()).toThrow("Keychain unavailable");
+	expect(calls).toBe(2);
+});
+
 test("connection remains pending until approved; renderer receives no device token or recovery key", async () => {
 	const { vault, approval, connection } = setup();
 	await connection.begin();

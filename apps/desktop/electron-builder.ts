@@ -32,19 +32,19 @@ const productName = pkg.productName;
 // Set GATEDSPACE_PERSONAL=1 for a personal build and the installer gets a
 // "-personal" filename. Use one stable download name for public releases.
 const isPersonalBuild = process.env.GATEDSPACE_PERSONAL === "1";
+const adHocMac = process.env.GATEDSPACE_MAC_ADHOC === "1";
 const winArtifactBase = isPersonalBuild
 	? `${productName}-personal-${pkg.version}`
 	: process.env.NEXT_PUBLIC_RELEASE_BUILD === "1"
 		? productName
 		: `${productName}-${pkg.version}`;
 const winArtifactName = `${winArtifactBase}-\${arch}.\${ext}`;
-const macIconPath = join(pkg.resources, "build/icons/icon.icns");
+// Convert the same 1024px artwork used in the Dock. The inherited .icns
+// contains Superset's logo and would make the app look different in Finder.
+const macIconPath = join(pkg.resources, "build/icons/icon.png");
 const linuxIconPath = join(pkg.resources, "build/icons");
 const winIconPath = join(pkg.resources, "build/icons/icon.ico");
-const dmgBackgroundPath = join(
-	pkg.resources,
-	"build/installer/background.tiff",
-);
+const dmgBackgroundPath = join(".cache", "mac-installer", "GatedSpace.tiff");
 
 const config: Configuration = {
 	appId: "com.gatedmind.gatedspace",
@@ -142,7 +142,8 @@ const config: Configuration = {
 	// Electron ships 55 locale .pak files, 45.4 MB, and the UI is English-only.
 	// Pruned by app-builder-lib's removeUnusedLanguagesIfNeeded, which runs on
 	// Windows too and deletes everything in `locales/` that is not listed here.
-	electronLanguages: ["en-US"],
+	electronLanguages:
+		process.platform === "darwin" ? ["en", "en-US"] : ["en-US"],
 
 	// A voice button must never ship without its matching offline engine and model.
 	beforePack: async () => {
@@ -150,6 +151,13 @@ const config: Configuration = {
 			verifyFlowBundle("dist/resources/flow-dictation", targetArch);
 	},
 	afterPack: async (context) => {
+		if (context.electronPlatformName === "darwin") {
+			verifyPackagedResourceLayout(
+				join(context.appOutDir, `${productName}.app/Contents`),
+				context.packager.projectDir,
+				"darwin",
+			);
+		}
 		if (context.electronPlatformName === "win32") {
 			verifyFlowBundle(
 				join(context.appOutDir, "resources/resources/flow-dictation"),
@@ -169,6 +177,7 @@ const config: Configuration = {
 	// macOS DMG installer
 	dmg: {
 		...(existsSync(dmgBackgroundPath) ? { background: dmgBackgroundPath } : {}),
+		iconSize: 112,
 		// Explicit size — dmgbuild's auto-calc under-allocates and silently truncates
 		// the last large file above ~1.7GB of contents. `shrink: true` (default) keeps
 		// the final artifact compact.
@@ -178,11 +187,14 @@ const config: Configuration = {
 	// macOS
 	mac: {
 		...(existsSync(macIconPath) ? { icon: macIconPath } : {}),
-		category: "public.app-category.utilities",
-		target: "default",
+		category: "public.app-category.developer-tools",
+		target: "dmg",
+		artifactName: `${productName}-${pkg.version}-mac-\${arch}.\${ext}`,
+		minimumSystemVersion: "15.0",
+		...(adHocMac ? { identity: "-" } : {}),
 		hardenedRuntime: true,
 		gatekeeperAssess: false,
-		notarize: true,
+		notarize: !adHocMac,
 		entitlements: join(pkg.resources, "build/entitlements.mac.plist"),
 		entitlementsInherit: join(
 			pkg.resources,
@@ -193,15 +205,15 @@ const config: Configuration = {
 			CFBundleDisplayName: productName,
 			// Required for macOS microphone permission prompt
 			NSMicrophoneUsageDescription:
-				"Superset needs microphone access so voice-enabled tools like Codex transcription can capture audio input.",
+				"GatedSpace uses the microphone when you start recording audio.",
 			// Required for macOS local network permission prompt
 			NSLocalNetworkUsageDescription:
-				"Superset needs access to your local network to discover and connect to development servers running on your network.",
+				"GatedSpace connects to linked computers and development servers on your network.",
 			// Bonjour service types to browse for (triggers the permission prompt)
 			NSBonjourServices: ["_http._tcp", "_https._tcp"],
 			// Required for Apple Events / Automation permission prompt
 			NSAppleEventsUsageDescription:
-				"Superset needs to interact with other applications to run terminal commands and development tools.",
+				"GatedSpace interacts with other applications to run terminal commands and development tools.",
 		},
 	},
 

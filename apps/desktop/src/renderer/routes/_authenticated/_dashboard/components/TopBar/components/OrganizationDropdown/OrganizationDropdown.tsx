@@ -28,6 +28,7 @@ import { HotkeyMenuShortcut } from "renderer/components/HotkeyMenuShortcut";
 import { GATED_FEATURES, usePaywall } from "renderer/components/Paywall";
 import { useCurrentPlan } from "renderer/hooks/useCurrentPlan";
 import { useSignOut } from "renderer/hooks/useSignOut";
+import { PLATFORM } from "renderer/hotkeys/registry";
 import { authClient } from "renderer/lib/auth-client";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { isLocalMode } from "renderer/lib/local-mode";
@@ -132,7 +133,9 @@ export function OrganizationDropdown({
 	const displayName = localMode
 		? connectedAccount?.connected
 			? connectedAccount.email
-			: "This PC"
+			: PLATFORM === "mac"
+				? "This Mac"
+				: "This PC"
 		: (activeOrganization?.name ?? userName ?? "Organization");
 
 	// Tasks reopens where you left it, and is paywalled — same behaviour the

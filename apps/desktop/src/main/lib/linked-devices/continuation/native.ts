@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import {
+	ollamaSessions,
+	ollamaSink,
+	ollamaSource,
+} from "main/lib/ollama/integration";
 import { record } from "shared/codex-session/types";
 import type { SessionRef } from "shared/linked-devices";
 import { z } from "zod";
@@ -16,7 +21,6 @@ import { findSessionFiles } from "../../claude-sessions";
 import { codexSessionManager as codex } from "../../codex-session/session-manager";
 import { findCodexRolloutPath } from "../../codex-sessions";
 import { isNativeSessionBusy } from "../../continuity/native-sessions";
-import { ollamaSessions } from "../../ollama/session-manager";
 import {
 	ensureSecureDir,
 	secureExistingFile,
@@ -24,7 +28,6 @@ import {
 import type { createDesktopAgents } from "../agents";
 import type { NativeBridge } from "./handoff";
 import { transcriptSink, transcriptSource } from "./history";
-import { ollamaSink, ollamaSource } from "./ollama-history";
 
 type Agents = ReturnType<typeof createDesktopAgents>;
 function blocked(): never {

@@ -3,6 +3,7 @@ import {
 	type LinkedCall,
 	type SessionRef,
 	sessionRefSchema,
+	supportsOllama,
 } from "shared/linked-devices";
 import { z } from "zod";
 
@@ -75,6 +76,7 @@ export function authorize(
 				(ref.provider === "ollama" ? "ollama" : `${ref.provider}Session`) &&
 			allowed[ref.provider].includes(method);
 	if (
+		(ref.provider === "ollama" && !supportsOllama()) ||
 		input.key !== ref.key ||
 		input.workspaceId !== ref.workspaceId ||
 		!matches ||

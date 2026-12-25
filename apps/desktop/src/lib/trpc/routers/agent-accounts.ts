@@ -5,8 +5,8 @@ import { codexProfiles } from "main/lib/agent-accounts/codex-profiles";
 import { CodexAccountUsage } from "main/lib/agent-accounts/codex-usage";
 import { AgentAccounts } from "main/lib/agent-accounts/service";
 import {
-	getClaudeProfile,
 	setClaudeProfileMode,
+	verifiedClaudeProfile,
 } from "main/lib/claude-profile";
 import { codexSessionManager } from "main/lib/codex-session/session-manager";
 import { z } from "zod";
@@ -51,7 +51,7 @@ export const createAgentAccountsRouter = () =>
 			.input(z.object({ provider }))
 			.query(async ({ input }) => {
 				if (input.provider === "claude") {
-					const state = getClaudeProfile();
+					const state = await verifiedClaudeProfile();
 					return {
 						activeId: state.activeProfileId,
 						accounts: state.profiles.map((p) => ({
@@ -97,7 +97,9 @@ export const createAgentAccountsRouter = () =>
 							"Use /swap in this Claude session to move its conversation.",
 						);
 					if (
-						!getClaudeProfile().profiles.find((p) => p.id === input.id)?.ready
+						!(await verifiedClaudeProfile()).profiles.find(
+							(p) => p.id === input.id,
+						)?.ready
 					)
 						throw new Error("Sign in to this account first.");
 					setClaudeProfileMode(input.id);

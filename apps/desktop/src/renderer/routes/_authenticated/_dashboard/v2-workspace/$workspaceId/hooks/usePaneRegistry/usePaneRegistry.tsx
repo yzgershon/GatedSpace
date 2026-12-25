@@ -363,56 +363,74 @@ export function usePaneRegistry({
 					);
 				},
 			},
-			ollama: {
-				compactHeader: { keepActions: ["close"] },
-				contextMenuActions: (ctx, defaults) => [
-					...optionsForPane(ctx.pane.id, ctx.pane.titleOverride || "Ollama"),
-					...defaults,
-				],
-				onRename: renameSessionPane,
-				getIcon: (ctx) => (
-					<span className="flex items-center gap-1.5">
-						<SessionStatusDot paneId={ctx.pane.id} />
-						<SiOllama className="size-4" title="Ollama" />
-					</span>
-				),
-				getTabIcon: () => <SiOllama className="size-4" title="Ollama" />,
-				getTitle: (pane) => {
-					const data = pane.data as OllamaPaneData;
-					return data.linkedTitle?.trim() || data.title || "Ollama";
-				},
-				renderPane: (ctx) => {
-					const content = (
-						<OllamaSession
-							key={ctx.pane.id}
-							paneId={ctx.pane.id}
-							data={ctx.pane.data as OllamaPaneData}
-							onUpdate={(patch) => {
-								const current = store.getState().getPane(ctx.pane.id)?.pane;
-								if (current?.kind === "ollama")
-									ctx.actions.updateData({ ...current.data, ...patch });
-							}}
-						/>
-					);
-					return (
-						<ContinuationBoundary paneId={ctx.pane.id}>
-							{remote || ctx.pane.id.startsWith("linked_") ? (
-								<LinkedPaneGate
-									paneId={ctx.pane.id}
-									workspaceId={workspaceId}
-									hostId={hostId}
-									provider="ollama"
-								>
-									{content}
-								</LinkedPaneGate>
-							) : (
-								content
-							)}
-						</ContinuationBoundary>
-					);
-				},
-				onAfterClose: (pane) => disposeOllamaPane(pane.id),
-			},
+			// A layout restored from Windows remains closable on Mac. The
+			// renderer build folds process.platform before bundling the pane.
+			ollama:
+				process.platform === "darwin"
+					? {
+							getIcon: () => <MessageSquare className="size-4" />,
+							getTitle: () => "Unavailable session",
+							renderPane: () => (
+								<p className="p-4 text-muted-foreground">
+									This session is available on Windows. You can close this pane.
+								</p>
+							),
+						}
+					: {
+							compactHeader: { keepActions: ["close"] },
+							contextMenuActions: (ctx, defaults) => [
+								...optionsForPane(
+									ctx.pane.id,
+									ctx.pane.titleOverride || "Ollama",
+								),
+								...defaults,
+							],
+							onRename: renameSessionPane,
+							getIcon: (ctx) => (
+								<span className="flex items-center gap-1.5">
+									<SessionStatusDot paneId={ctx.pane.id} />
+									<SiOllama className="size-4" title="Ollama" />
+								</span>
+							),
+							getTabIcon: () => <SiOllama className="size-4" title="Ollama" />,
+							getTitle: (pane) => {
+								const data = pane.data as OllamaPaneData;
+								return data.linkedTitle?.trim() || data.title || "Ollama";
+							},
+							renderPane: (ctx) => {
+								const content = (
+									<OllamaSession
+										key={ctx.pane.id}
+										paneId={ctx.pane.id}
+										data={ctx.pane.data as OllamaPaneData}
+										onUpdate={(patch) => {
+											const current = store
+												.getState()
+												.getPane(ctx.pane.id)?.pane;
+											if (current?.kind === "ollama")
+												ctx.actions.updateData({ ...current.data, ...patch });
+										}}
+									/>
+								);
+								return (
+									<ContinuationBoundary paneId={ctx.pane.id}>
+										{remote || ctx.pane.id.startsWith("linked_") ? (
+											<LinkedPaneGate
+												paneId={ctx.pane.id}
+												workspaceId={workspaceId}
+												hostId={hostId}
+												provider="ollama"
+											>
+												{content}
+											</LinkedPaneGate>
+										) : (
+											content
+										)}
+									</ContinuationBoundary>
+								);
+							},
+							onAfterClose: (pane) => disposeOllamaPane(pane.id),
+						},
 			"claude-sessions": {
 				getIcon: () => <History className="size-3.5" />,
 				getTabIcon: () => <History className="size-3.5" />,

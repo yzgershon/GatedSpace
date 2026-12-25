@@ -37,6 +37,7 @@ import type {
 } from "renderer/stores/tabs/preset-launch";
 import { getV2NotificationSourcesForTab } from "renderer/stores/v2-notifications";
 import type { CodexTurnReview as TaskReview } from "shared/codex-session/review";
+import { supportsOllama } from "shared/linked-devices";
 import { useStore } from "zustand";
 import { useWorkspace } from "../providers/WorkspaceProvider";
 import { TabPaneList } from "./components/TabPaneList";
@@ -668,10 +669,15 @@ function V2WorkspaceContent() {
 		});
 	}, [store]);
 
-	const openOllama = (target?: PaneLaunchTarget) =>
-		linkedUrl
+	const canOpenOllama = useDeviceLinks((state) =>
+		linkedUrl ? supportsOllama(state.catalog) : !isRemote && supportsOllama(),
+	);
+	const openOllama = (target?: PaneLaunchTarget) => {
+		if (!canOpenOllama) return;
+		return linkedUrl
 			? launchDesktop("ollama", { paneTarget: target })
 			: placeLaunchedPanes(store, [{ kind: "ollama", data: {} }], target);
+	};
 
 	const launchAllAgents = useCallback(() => {
 		for (const preset of emptyStateAgents) {
@@ -698,8 +704,7 @@ function V2WorkspaceContent() {
 			},
 			onOpenTerminal: () => addTerminalTab(options),
 			onOpenBrowser: () => addBrowserTab(options),
-			onOpenOllama:
-				isRemote && !linkedUrl ? undefined : () => openOllama(paneTarget),
+			onOpenOllama: canOpenOllama ? () => openOllama(paneTarget) : undefined,
 			onOpenQuickOpen: handleQuickOpen,
 			onOpenSessions: linkedUrl
 				? () => setDesktopList(true)
@@ -853,7 +858,7 @@ function V2WorkspaceContent() {
 										}}
 										onLaunchAll={launchAllAgents}
 										onOpenOllama={
-											isRemote && !linkedUrl ? undefined : () => openOllama()
+											canOpenOllama ? () => openOllama() : undefined
 										}
 										onOpenBrowser={addBrowserTab}
 										onOpenQuickOpen={handleQuickOpen}

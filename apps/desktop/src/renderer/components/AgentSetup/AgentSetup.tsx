@@ -3,6 +3,7 @@ import { useState } from "react";
 import { LuRefreshCw } from "react-icons/lu";
 import { usePresetIcon } from "renderer/assets/app-icons/preset-icons";
 import { AccountSwapDialog } from "renderer/components/ClaudeAccountSwap/AccountSwapDialog";
+import { PLATFORM } from "renderer/hotkeys/registry";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import type { SetupAgent } from "shared/agent-install";
 import { AgentInstallDialog } from "./components/AgentInstallDialog/AgentInstallDialog";
@@ -46,7 +47,9 @@ export function AgentSetup({
 					<>
 						<img src={icon} alt="" className="size-6 shrink-0" />
 						<div className="min-w-[180px] flex-1">
-							<div className="text-sm font-medium">{name} on this PC</div>
+							<div className="text-sm font-medium">
+								{name} on this {PLATFORM === "mac" ? "Mac" : "PC"}
+							</div>
 							<p className="text-xs text-muted-foreground">
 								{status.isFetching
 									? "Checking installation and sign-in…"

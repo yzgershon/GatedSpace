@@ -1,6 +1,9 @@
 import type { HostWorkspaceItem } from "renderer/hooks/host-workspaces/useHostWorkspaces";
+import { PLATFORM } from "renderer/hotkeys/registry";
 import { LOCAL_ORG_ID } from "renderer/lib/local-mode";
 import type { useHostProjects } from "renderer/react-query/projects/useHostProjects";
+
+const device = PLATFORM === "mac" ? "Mac" : "PC";
 
 type HostRow = Pick<
 	HostWorkspaceItem,
@@ -23,7 +26,7 @@ export function directWorkspaceHost(
 	if (row.source !== "host" || row.organizationId !== LOCAL_ORG_ID) return null;
 	if (row.hostId === localId) {
 		return localOnly
-			? { name: "This PC", isOnline: row.hostReachable, linked: false }
+			? { name: `This ${device}`, isOnline: row.hostReachable, linked: false }
 			: null;
 	}
 	if (!desktopId || row.hostId !== desktopId || !desktopName) return null;
@@ -129,9 +132,9 @@ export function linkedWorkspaceHint({
 	if (!desktop) {
 		return client
 			? {
-					label: "On this PC",
+					label: `On this ${device}`,
 					title: "Open a project here",
-					body: `Choose Open folder or New project on this PC. Your workspaces will appear on ${client} when connected.`,
+					body: `Choose Open folder or New project on this ${device}. Your workspaces will appear on ${client} when connected.`,
 					browse: false,
 				}
 			: null;

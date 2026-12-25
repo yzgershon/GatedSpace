@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { app, dialog } from "electron";
+import { app, dialog, shell } from "electron";
 import log from "electron-log/main";
 import { autoUpdater } from "electron-updater";
 import { env } from "main/env.main";
@@ -66,10 +66,10 @@ const IS_PRERELEASE = isPrereleaseBuild();
 const IS_RELEASE_BUILD = env.NEXT_PUBLIC_RELEASE_BUILD === "1";
 const IS_PERSONAL_BUILD =
 	PLATFORM.IS_WINDOWS && env.GATEDSPACE_PERSONAL === "1";
+// The separate ad-hoc DMGs use manual updates. Squirrel.Mac requires a
+// stable signing identity and the public latest release is the Windows feed.
 const IS_AUTO_UPDATE_PLATFORM =
-	PLATFORM.IS_MAC ||
-	PLATFORM.IS_LINUX ||
-	(PLATFORM.IS_WINDOWS && IS_RELEASE_BUILD);
+	PLATFORM.IS_LINUX || (PLATFORM.IS_WINDOWS && IS_RELEASE_BUILD);
 
 // Use explicit feed URLs to ensure we always fetch platform-specific manifests
 // (for example latest.yml and latest-mac.yml) from the correct release.
@@ -317,6 +317,22 @@ export async function checkForUpdatesInteractive(): Promise<void> {
 			title: "Updates",
 			message: "Auto-updates are disabled in development mode.",
 		});
+		return;
+	}
+	if (PLATFORM.IS_MAC) {
+		const { response } = await dialog.showMessageBox({
+			type: "info",
+			title: "GatedSpace for Mac",
+			message: `You’re running GatedSpace ${app.getVersion()}.`,
+			detail:
+				"Mac updates are installed manually. Download the latest Mac disk image for your processor from the GatedSpace releases page.",
+			buttons: ["View releases", "Cancel"],
+			cancelId: 1,
+		});
+		if (response === 0)
+			await shell.openExternal(
+				"https://github.com/yzgershon/GatedSpace/releases",
+			);
 		return;
 	}
 	if (!IS_AUTO_UPDATE_PLATFORM) {

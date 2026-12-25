@@ -138,6 +138,13 @@ export default defineConfig({
 		},
 		resolve: {
 			alias: {
+				...(process.platform === "darwin"
+					? {
+							"main/lib/ollama/integration": resolve(
+								"src/main/lib/ollama/disabled.ts",
+							),
+						}
+					: {}),
 				// @xterm/headless 6.0.0 has a packaging bug: `module` field points to
 				// non-existent `lib/xterm.mjs`. Force Vite to use the CJS entry instead.
 				"@xterm/headless": "@xterm/headless/lib-headless/xterm-headless.js",

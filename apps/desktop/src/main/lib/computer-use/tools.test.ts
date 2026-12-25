@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { computerToolsFor } from "./tools";
 
 test("Claude discovers the same controls as Codex, scoped to the pane that registered the bridge", async () => {
-	const entries = computerToolsFor("claude:fixture");
-	const codex = computerToolsFor("codex");
+	const entries = computerToolsFor("claude:fixture", "win32");
+	const codex = computerToolsFor("codex", "win32");
 	expect(entries.map((e) => e.definition)).toEqual(
 		codex.map((e) => e.definition),
 	);
@@ -27,4 +27,9 @@ test("Claude discovers the same controls as Codex, scoped to the pane that regis
 		.find((e) => e.definition.name === "computer_tools")
 		?.run({ session: "claude:fixture" });
 	expect(JSON.stringify(otherProvider?.content)).toContain("this pane");
+});
+
+test("Mac panes do not offer Windows computer control", () => {
+	expect(computerToolsFor("codex", "darwin")).toEqual([]);
+	expect(computerToolsFor("claude:fixture", "darwin")).toEqual([]);
 });

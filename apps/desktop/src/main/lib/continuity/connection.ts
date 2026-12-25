@@ -30,17 +30,17 @@ export class SyncConnection {
 		private deps = dependencies,
 	) {}
 	status() {
-		const data = this.vault.read();
+		const account = this.vault.savedAccount();
 		return {
 			origin: ORIGIN,
 			deviceName: hostname(),
-			account: data.account
+			account: account
 				? {
-						email: data.account.email,
+						email: account.email,
 						connected: Boolean(
-							data.account.token && (data.account.expiresAt ?? 0) > Date.now(),
+							account.token && (account.expiresAt ?? 0) > Date.now(),
 						),
-						hasRecoveryKey: Boolean(data.account.recoveryKey),
+						hasRecoveryKey: Boolean(account.recoveryKey),
 					}
 				: null,
 			pending: this.pending

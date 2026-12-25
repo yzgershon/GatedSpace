@@ -15,6 +15,7 @@ import {
 	LuLoaderCircle,
 } from "react-icons/lu";
 import { AgentSetup } from "renderer/components/AgentSetup/AgentSetup";
+import { MacGitHint } from "renderer/components/MacGitHint";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useDeviceLinks } from "renderer/lib/linked-devices/store";
 import { useFolderFirstImport } from "renderer/routes/_authenticated/_dashboard/components/AddRepositoryModals/hooks/useFolderFirstImport";
@@ -217,6 +218,7 @@ export function FirstRunSetup({ children }: { children: ReactNode }) {
 								</p>
 							</div>
 						</div>
+						<MacGitHint />
 						<Button
 							className="w-full"
 							disabled={busy || !activeHostUrl}

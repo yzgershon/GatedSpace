@@ -1,0 +1,106 @@
+name: Build and test GatedSpace for Mac
+
+# Only produce artifacts. Publishing a verified pair is a separate release step.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["mac-build-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: macOS 15 · ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: macos-15-intel
+          - arch: arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    env:
+      TARGET_PLATFORM: darwin
+      TARGET_ARCH: ${{ matrix.arch }}
+      GATEDSPACE_MAC_ADHOC: "1"
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      NEXT_PUBLIC_LOCAL_ONLY: "1"
+      NEXT_PUBLIC_RELEASE_BUILD: "1"
+      SUPERSET_WORKSPACE_NAME: superset
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Verify native runner and install locked packages
+        working-directory: .
+        run: |
+          sw_vers
+          uname -m
+          node --version
+          bun --version
+          test "$(node -p process.arch)" = "$TARGET_ARCH"
+          test "$(bun -p process.arch)" = "$TARGET_ARCH"
+          test "$(sysctl -in sysctl.proc_translated)" != "1"
+          bun install --frozen --ignore-scripts
+          bun run check:versions
+
+      - name: Prepare Electron native modules
+        run: |
+          bun test ./runtime-dependencies.test.ts ./src/main/lib/mac-agents.test.ts ./src/shared/linked-mac.test.ts ./src/main/lib/agent-accounts/mac-claude-status.test.ts
+          bun test ./src/main/lib/continuity/connection.test.ts ./src/main/lib/continuity/vault.test.ts
+          bun run install:deps
+
+      - name: Compile the local-only desktop and CLI
+        run: |
+          bun run generate:icons
+          bun run compile:app
+          test -d dist/main && test -d dist/renderer
+          if grep -rEl --include='*.js' 'registry\.ollama\.ai|127\.0\.0\.1:11434|Checking local models' dist/main dist/renderer; then
+            echo "Unexpected local-model runtime in Mac build" >&2
+            exit 1
+          fi
+          bun run prepackage
+
+      - name: Build and ad-hoc sign the disk image
+        run: |
+          swift scripts/render-mac-installer.swift
+          tiffutil -cathidpicheck .cache/mac-installer/installer-{1,2}x.png -out .cache/mac-installer/GatedSpace.tiff
+          bunx --no-install electron-builder --config electron-builder.ts --mac dmg --${{ matrix.arch }} --publish never --config.npmRebuild=false
+
+      - name: Mount, copy, verify and launch the packaged app
+        run: bash scripts/verify-mac-dmg.sh
+
+      - name: Retain test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mac-test-${{ matrix.arch }}
+          path: |
+            apps/desktop/release/public-smoke-*.json
+            apps/desktop/release/public-smoke-*-icon.png
+            apps/desktop/release/public-smoke-*-installer*.png
+            apps/desktop/release/public-smoke-*-installer.tiff
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - name: Save only the verified DMG and checksum
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mac-installer-${{ matrix.arch }}
+          compression-level: 0
+          retention-days: 5
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/GatedSpace-*-mac-${{ matrix.arch }}.dmg
+            apps/desktop/release/GatedSpace-*-mac-${{ matrix.arch }}.dmg.sha256

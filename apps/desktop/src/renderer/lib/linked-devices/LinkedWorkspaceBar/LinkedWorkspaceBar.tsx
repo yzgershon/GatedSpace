@@ -25,6 +25,7 @@ import {
 	linkedPaneId,
 	type PreviewTab,
 	type SessionRef,
+	supportsOllama,
 } from "shared/linked-devices";
 import { requestSessionRename } from "../rename-actions";
 import { useDeviceLinks } from "../store";
@@ -157,8 +158,11 @@ export function LinkedWorkspaceBar({
 								{detail}
 							</p>
 						)}
-						{(Object.keys(providers) as SessionRef["provider"][]).map(
-							(provider) => (
+						{(Object.keys(providers) as SessionRef["provider"][])
+							.filter(
+								(provider) => provider !== "ollama" || supportsOllama(current),
+							)
+							.map((provider) => (
 								<DropdownMenuItem
 									key={provider}
 									disabled={!ready}
@@ -169,8 +173,7 @@ export function LinkedWorkspaceBar({
 									<AgentIcon provider={provider} />
 									{providers[provider]}
 								</DropdownMenuItem>
-							),
-						)}
+							))}
 						{onPreview &&
 							current?.supportsPreviews &&
 							sessions.some((s) => s.previews?.length) && (

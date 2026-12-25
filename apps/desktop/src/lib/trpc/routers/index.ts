@@ -1,4 +1,5 @@
 import type { BrowserWindow } from "electron";
+import { createOllamaRouter } from "main/lib/ollama/integration";
 import { router } from "..";
 import { createAgentAccountsRouter } from "./agent-accounts";
 import { createAnalyticsRouter } from "./analytics";
@@ -30,7 +31,6 @@ import { createMenuRouter } from "./menu";
 import { createMigrationRouter } from "./migration";
 import { createMobileBridgeRouter } from "./mobile-bridge";
 import { createNotificationsRouter } from "./notifications";
-import { createOllamaRouter } from "./ollama";
 import { createPermissionsRouter } from "./permissions";
 import { createPortsRouter } from "./ports";
 import { createProjectsRouter } from "./projects";

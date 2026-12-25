@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { findMacAgent } from "../mac-agents";
 import { type ResolveOptions, resolveExecutable } from "./resolve-executable";
 
 export class ClaudeNotInstalledError extends Error {}
@@ -31,6 +32,19 @@ export function resolveNativeClaude(
 					"claude-acct.cmd",
 				).toLowerCase());
 	const bare = accountWrapper || /^claude(?:\.exe|\.cmd)?$/i.test(binary);
+	if (process.platform === "darwin" && !isWindows && bare) {
+		const command = findMacAgent(
+			"claude",
+			pathDirs.join(":"),
+			options.home,
+			options.exists,
+		);
+		if (!command)
+			throw new ClaudeNotInstalledError(
+				"Claude Code is not installed on this Mac. Open agent setup to install it and connect your account.",
+			);
+		return { command, args: [] as string[], env: {} };
+	}
 	if (isWindows && bare) {
 		for (const dir of [
 			...pathDirs,

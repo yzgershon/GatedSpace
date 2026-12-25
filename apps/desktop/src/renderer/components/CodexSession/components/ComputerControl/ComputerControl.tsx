@@ -1,6 +1,7 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@superset/ui/popover";
 import { Monitor, Square, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { PLATFORM } from "renderer/hotkeys/registry";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import {
 	COMPUTER_STOP_LABEL,
@@ -19,6 +20,7 @@ export function ComputerControl({
 	const [state, setState] = useState<ComputerUseState>({ phase: "off" });
 	const [error, setError] = useState("");
 	useEffect(() => {
+		if (PLATFORM !== "windows") return;
 		const subscription =
 			electronTrpcClient.codexSession.computerStream.subscribe(undefined, {
 				onData: (next) => {
@@ -29,6 +31,7 @@ export function ComputerControl({
 			});
 		return () => subscription.unsubscribe();
 	}, []);
+	if (PLATFORM !== "windows") return null;
 	const enable = async () => {
 		setError("");
 		try {

@@ -23,6 +23,9 @@ export function runSetupProcess(
 			cwd: tmpdir(),
 			env: options.env ?? process.env,
 			windowsHide: true,
+			// Own the installer process group on macOS so cancelling also stops
+			// provider download helpers spawned by its shell script.
+			detached: process.platform === "darwin",
 			shell: false,
 			stdio: "pipe",
 		});
@@ -49,6 +52,13 @@ export function runSetupProcess(
 							done();
 						},
 					);
+				} else if (process.platform === "darwin" && child.pid) {
+					try {
+						process.kill(-child.pid, "SIGTERM");
+					} catch {
+						child.kill();
+					}
+					done();
 				} else {
 					child.kill();
 					done();

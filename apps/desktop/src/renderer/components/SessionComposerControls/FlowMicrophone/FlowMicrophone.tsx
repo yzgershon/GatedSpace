@@ -8,6 +8,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { PLATFORM } from "renderer/hotkeys/registry";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { insertDictation } from "./insert-dictation";
 
@@ -67,6 +68,7 @@ export function FlowMicrophone({
 		const timer = setTimeout(() => void stop(), 3 * 60_000);
 		return () => clearTimeout(timer);
 	}, [state, stop]);
+	if (PLATFORM !== "windows") return null;
 	const click = async () => {
 		if (state === "recording") return stop();
 		if (active.current) return;

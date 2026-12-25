@@ -90,8 +90,8 @@ export function AgentInstallDialog({
 				<DialogHeader>
 					<DialogTitle>Set up {name}</DialogTitle>
 					<DialogDescription>
-						GatedSpace installs the official {name} tool on this PC. Next, give
-						your account a nickname and sign in in your browser.
+						GatedSpace installs the official {name} tool on this computer. Next,
+						give your account a nickname and sign in in your browser.
 					</DialogDescription>
 				</DialogHeader>
 				<div

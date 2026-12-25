@@ -81,10 +81,31 @@ export const hostCatalogSchema = z.object({
 	supportsSessionModes: z.boolean().optional(),
 	supportsPreviews: z.boolean().optional(),
 	supportsPreviewViewport: z.boolean().optional(),
+	supportsOllama: z.boolean().optional(),
 	continuation: deviceFeatures.optional(),
 	sessions: z.array(sessionRefSchema).max(4096),
 });
 export type HostCatalog = z.infer<typeof hostCatalogSchema>;
+
+// Older Windows hosts predate the capability flag and support local models.
+export function supportsOllama(
+	host?: Pick<HostCatalog, "supportsOllama"> | null,
+	platform: string = process.platform,
+) {
+	return platform !== "darwin" && host?.supportsOllama !== false;
+}
+
+export function visibleHostCatalog(
+	catalog: HostCatalog,
+	platform: string = process.platform,
+): HostCatalog {
+	if (supportsOllama(catalog, platform)) return catalog;
+	return {
+		...catalog,
+		supportsOllama: false,
+		sessions: catalog.sessions.filter((ref) => ref.provider !== "ollama"),
+	};
+}
 
 export interface LinkChallenge {
 	id: string;

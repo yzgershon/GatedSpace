@@ -10,6 +10,7 @@ import { record, text } from "../../../shared/codex-session/types";
 import { agentBrowserMcp } from "../browser/agent-browser-mcp";
 import { resolveExecutable } from "../claude-session/resolve-executable";
 import { computerUseTools } from "../computer-use/tools";
+import { findMacAgent } from "../mac-agents";
 import { augmentWindowsRuntimePath } from "../windows-runtime-path";
 import {
 	type AsyncQuestionInput,
@@ -23,6 +24,14 @@ export { CodexRpcError };
 
 /** Skip our interactive shell wrappers; app-server requires clean JSONL stdio. */
 export function resolveCodexExecutable() {
+	if (process.platform === "darwin") {
+		const command = findMacAgent("codex");
+		if (!command)
+			throw new Error(
+				"Codex is not installed on this Mac. Open agent setup to install it and connect your account.",
+			);
+		return { command, args: [] as string[], env: {} };
+	}
 	// Installers can finish while Electron is open; its inherited PATH is stale.
 	augmentWindowsRuntimePath(process.env);
 	const pathDirs = (process.env.PATH ?? "")

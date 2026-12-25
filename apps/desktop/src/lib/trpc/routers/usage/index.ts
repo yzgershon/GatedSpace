@@ -4,6 +4,7 @@ import {
 	listClaudeProfiles,
 	removeClaudeProfile,
 	setClaudeProfileMode,
+	verifiedClaudeProfile,
 } from "main/lib/claude-profile";
 import {
 	readProfileLimits,
@@ -118,7 +119,7 @@ export const createUsageRouter = () => {
 				...readProfileLimits(profile.configDir),
 			})),
 		),
-		getClaudeProfile: publicProcedure.query(() => getClaudeProfile()),
+		getClaudeProfile: publicProcedure.query(() => verifiedClaudeProfile()),
 		setClaudeProfileMode: publicProcedure
 			// "auto" or a profile id; setClaudeProfileMode ignores unknown ids.
 			.input(z.object({ mode: z.string().min(1) }))

@@ -3,6 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { LuFolderOpen, LuFolderPlus, LuMonitor } from "react-icons/lu";
 import { AgentSetup } from "renderer/components/AgentSetup/AgentSetup";
+import { MacGitHint } from "renderer/components/MacGitHint";
+import { PLATFORM } from "renderer/hotkeys/registry";
 import { useDeviceLinks } from "renderer/lib/linked-devices/store";
 import { useFolderFirstImport } from "renderer/routes/_authenticated/_dashboard/components/AddRepositoryModals/hooks/useFolderFirstImport/useFolderFirstImport";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
@@ -15,13 +17,14 @@ export function PublicSetup() {
 	const newProject = useOpenNewProjectModal();
 	const { linkHint } = useHostWorkspaces();
 	const desktop = useDeviceLinks((s) => s.desktop?.name);
+	const device = PLATFORM === "mac" ? "Mac" : "PC";
 	return (
 		<div className="h-full overflow-y-auto p-6 sm:p-10">
 			<div className="mx-auto max-w-xl space-y-8 py-6">
 				<div className="space-y-2 break-words" aria-live="polite">
 					<p className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-primary">
 						{desktop && <LuMonitor className="size-4 shrink-0" />}
-						{linkHint?.label ?? "On this PC"}
+						{linkHint?.label ?? `On this ${device}`}
 					</p>
 					<h1 className="text-2xl font-semibold tracking-tight">
 						{linkHint?.title ?? "Your space to build"}
@@ -38,7 +41,7 @@ export function PublicSetup() {
 				</div>
 				<section className="space-y-3" aria-label="Connect your agents">
 					<h2 className="font-medium">
-						{desktop ? "Agents on this PC" : "Connect your agents"}
+						{desktop ? `Agents on this ${device}` : "Connect your agents"}
 					</h2>
 					<p className="text-sm text-muted-foreground">
 						{desktop
@@ -51,7 +54,7 @@ export function PublicSetup() {
 				<section className="space-y-3">
 					<h2 className="font-medium">
 						{desktop
-							? "Start a local project on this PC"
+							? `Start a local project on this ${device}`
 							: "Start with a folder"}
 					</h2>
 					<p className="text-sm text-muted-foreground">
@@ -59,6 +62,7 @@ export function PublicSetup() {
 						local Git history when needed. It never uploads or commits your
 						existing files during setup.
 					</p>
+					<MacGitHint />
 					<div className="flex flex-wrap gap-2">
 						<Button
 							variant={desktop ? "outline" : "default"}

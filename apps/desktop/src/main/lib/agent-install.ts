@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentInstallState, SetupAgent } from "../../shared/agent-install";
 import { agentSetupStatus } from "./agent-setup-status";
+import { installMacAgent } from "./mac-agents";
 import { runSetupProcess, windowsPowerShell } from "./setup-process";
 import { augmentWindowsRuntimePath } from "./windows-runtime-path";
 
@@ -34,8 +35,10 @@ export class AgentInstaller {
 		return this.jobs.get(agent)?.state ?? null;
 	}
 	start(agent: SetupAgent) {
-		if (this.platform !== "win32")
-			throw new Error("Automatic agent installation is available on Windows.");
+		if (this.platform !== "win32" && this.platform !== "darwin")
+			throw new Error(
+				"Automatic agent installation is available on Windows and macOS.",
+			);
 		const previous = this.jobs.get(agent);
 		if (previous && ["installing", "checking"].includes(previous.state.phase))
 			return previous.state;
@@ -73,28 +76,34 @@ export class AgentInstaller {
 			// Reuse an installation made outside GatedSpace while the UI was open.
 			if (!(await this.check())[state.agent]) {
 				signal.throwIfAborted();
-				augmentWindowsRuntimePath(process.env);
-				await this.run(
-					windowsPowerShell(),
-					[
-						"-NoLogo",
-						"-NoProfile",
-						"-NonInteractive",
-						"-ExecutionPolicy",
-						"Bypass",
-						"-EncodedCommand",
-						Buffer.from(agentInstallScript(state.agent), "utf16le").toString(
-							"base64",
-						),
-					],
-					{ signal, timeout: 600_000 },
-				);
+				if (this.platform === "darwin") {
+					await installMacAgent(state.agent, signal, this.run);
+				} else {
+					augmentWindowsRuntimePath(process.env);
+					await this.run(
+						windowsPowerShell(),
+						[
+							"-NoLogo",
+							"-NoProfile",
+							"-NonInteractive",
+							"-ExecutionPolicy",
+							"Bypass",
+							"-EncodedCommand",
+							Buffer.from(agentInstallScript(state.agent), "utf16le").toString(
+								"base64",
+							),
+						],
+						{ signal, timeout: 600_000 },
+					);
+				}
 			}
 			signal.throwIfAborted();
 			state.phase = "checking";
 			if (!(await this.check())[state.agent])
 				throw new Error(
-					"The agent could not be started after installation. Retry setup; if Windows security blocked the download, allow the official tool first.",
+					this.platform === "darwin"
+						? "The agent could not start. Check its installation in Terminal with codex --version or claude --version, then retry setup."
+						: "The agent could not be started after installation. Retry setup; if Windows security blocked the download, allow the official tool first.",
 				);
 			signal.throwIfAborted();
 			state.phase = "ready";

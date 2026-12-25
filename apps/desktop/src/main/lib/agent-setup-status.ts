@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { codexProfiles } from "./agent-accounts/codex-profiles";
-import { getClaudeProfile } from "./claude-profile";
+import { verifiedClaudeProfile } from "./claude-profile";
 import { resolveNativeClaude } from "./claude-session/resolve-native";
 import { codexSessionManager } from "./codex-session/session-manager";
 import { resolveCodexExecutable } from "./codex-session/transport";
@@ -33,10 +33,16 @@ export async function agentSetupStatus() {
 	const account = async (agent: "codex" | "claude", installed: boolean) => {
 		if (!installed) return { signedIn: false, nickname: null };
 		try {
-			const profiles = agent === "claude" ? getClaudeProfile() : null;
+			const profiles =
+				agent === "claude" ? await verifiedClaudeProfile(true) : null;
 			const profile = profiles?.profiles.find(
 				(p) => p.id === profiles.activeProfileId,
 			);
+			if (process.platform === "darwin" && profile)
+				return {
+					signedIn: profile.ready,
+					nickname: profile.ready ? profile.label : null,
+				};
 			const codexProfile =
 				agent === "codex" ? codexProfiles.get(codexProfiles.resolve()) : null;
 			const executable =

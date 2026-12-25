@@ -1,6 +1,7 @@
 import { Button } from "@superset/ui/button";
 import { useState } from "react";
 import { LuArrowUpRight, LuCheck } from "react-icons/lu";
+import { PLATFORM } from "renderer/hotkeys/registry";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 
 export function AccountStep({ onNext }: { onNext: () => void }) {
@@ -111,7 +112,7 @@ export function AccountStep({ onNext }: { onNext: () => void }) {
 							})
 						}
 					>
-						Use this PC without an account
+						Use this {PLATFORM === "mac" ? "Mac" : "PC"} without an account
 					</Button>
 				)}
 			</div>

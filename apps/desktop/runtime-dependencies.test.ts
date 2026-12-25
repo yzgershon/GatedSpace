@@ -96,8 +96,37 @@ describe("nonRuntimeArtifactExcludes", () => {
 });
 
 describe("crossPlatformBinaryExcludes", () => {
-	const arm64 = crossPlatformBinaryExcludes("arm64");
-	const x64 = crossPlatformBinaryExcludes("x64");
+	const arm64 = crossPlatformBinaryExcludes("arm64", "win32");
+	const x64 = crossPlatformBinaryExcludes("x64", "win32");
+
+	for (const arch of ["arm64", "x64"]) {
+		it(`keeps only matching macOS binaries on ${arch}`, () => {
+			const filters = crossPlatformBinaryExcludes(arch, "darwin");
+			for (const cpu of ["arm64", "x64"]) {
+				for (const file of [
+					`node-pty/prebuilds/darwin-${cpu}/pty.node`,
+					`node-pty/prebuilds/darwin-${cpu}/spawn-helper`,
+					`@duckdb/node-bindings-darwin-${cpu}/duckdb.node`,
+					`@libsql/darwin-${cpu}/index.node`,
+					`@ast-grep/napi-darwin-${cpu}/ast-grep.node`,
+					`onnxruntime-node/bin/napi-v3/darwin/${cpu}/onnxruntime.node`,
+					`koffi/build/koffi/darwin_${cpu}/koffi.node`,
+					`agent-browser/bin/agent-browser-darwin-${cpu}`,
+				]) {
+					expect(isExcluded(filters, `node_modules/${file}`)).toBe(
+						cpu !== arch,
+					);
+				}
+			}
+			for (const file of [
+				"node-pty/prebuilds/win32-x64/pty.node",
+				"@duckdb/node-bindings-win32-arm64/duckdb.node",
+				"agent-browser/bin/agent-browser-win32-x64.exe",
+			]) {
+				expect(isExcluded(filters, `node_modules/${file}`)).toBe(true);
+			}
+		});
+	}
 
 	it("drops binaries for platforms this build cannot run", () => {
 		for (const file of [
@@ -170,13 +199,32 @@ describe("crossPlatformBinaryExcludes", () => {
 		expect(copy).toBeDefined();
 		const filter = copy?.filter ?? [];
 
-		expect(isExcluded(filter, "prebuilds/darwin-arm64/pty.node")).toBe(true);
-		expect(isExcluded(filter, `prebuilds/win32-${OTHER_ARCH}/pty.node`)).toBe(
+		const os = process.env.TARGET_PLATFORM ?? process.platform;
+		if (os !== "win32" && os !== "darwin") return;
+		const other = os === "darwin" ? "win32" : "darwin";
+		expect(isExcluded(filter, `prebuilds/${other}-arm64/pty.node`)).toBe(true);
+		expect(isExcluded(filter, `prebuilds/${os}-${OTHER_ARCH}/pty.node`)).toBe(
 			true,
 		);
 		expect(
-			isExcluded(filter, `prebuilds/win32-${PACKAGED_ARCH}/pty.node`),
+			isExcluded(filter, `prebuilds/${os}-${PACKAGED_ARCH}/pty.node`),
 		).toBe(false);
+		const duck = packagedNodeModuleCopies.find(
+			(entry) => entry.from === "node_modules/@duckdb",
+		);
+		expect(duck).toBeDefined();
+		expect(
+			isExcluded(
+				duck?.filter ?? [],
+				`node-bindings-${os}-${PACKAGED_ARCH}/duckdb.node`,
+			),
+		).toBe(false);
+		expect(
+			isExcluded(
+				duck?.filter ?? [],
+				`node-bindings-${os}-${OTHER_ARCH}/duckdb.node`,
+			),
+		).toBe(true);
 		expect(isExcluded(filter, "build/Release/pty.node")).toBe(false);
 	});
 

@@ -3,6 +3,8 @@ import {
 	type HostCatalog,
 	hostCatalogSchema,
 	type LinkedCall,
+	supportsOllama,
+	visibleHostCatalog,
 } from "shared/linked-devices";
 import type { Identity, Pin } from "./identity";
 import type { LinkNetwork } from "./network";
@@ -106,7 +108,7 @@ export class LinkedClient {
 					const first = this.session !== session;
 					this.failures = 0;
 					this.error = null;
-					this.catalog = catalog;
+					this.catalog = visibleHostCatalog(catalog);
 					this.session = session;
 					if (first) {
 						for (const observation of this.observations)
@@ -164,7 +166,20 @@ export class LinkedClient {
 		void this.connect();
 	}
 
+	private checkProvider(op: LinkedCall) {
+		if (supportsOllama(this.catalog)) return;
+		if (
+			op.path.startsWith("ollama.") ||
+			(op.input &&
+				typeof op.input === "object" &&
+				"provider" in op.input &&
+				op.input.provider === "ollama")
+		)
+			throw new Error("This provider is unavailable on this linked computer.");
+	}
+
 	async call(op: LinkedCall) {
+		this.checkProvider(op);
 		if (
 			!this.online ||
 			!this.session ||
@@ -176,6 +191,7 @@ export class LinkedClient {
 	}
 
 	observe(op: LinkedCall, emit: Observation["emit"]) {
+		this.checkProvider(op);
 		if (this.stopped || op.machineId !== this.options.desktop.machineId)
 			throw new Error(OFFLINE);
 		const observation: Observation = { op, emit };

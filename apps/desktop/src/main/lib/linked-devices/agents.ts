@@ -3,8 +3,8 @@ import { getHostId } from "@superset/shared/host-info";
 import { createClaudeSessionRouter } from "lib/trpc/routers/claude-session";
 import { createCodexSessionRouter } from "lib/trpc/routers/codex-session";
 import { createGeminiSessionRouter } from "lib/trpc/routers/gemini-session";
-import { createOllamaRouter } from "lib/trpc/routers/ollama";
 import { createSessionQueueRouter } from "lib/trpc/routers/session-queue";
+import { createOllamaRouter } from "main/lib/ollama/integration";
 import type { ClaudeStreamEvent } from "shared/claude-session/events";
 import { DEFAULT_CLAUDE_MODEL } from "shared/claude-session/models";
 import {
@@ -17,6 +17,7 @@ import {
 	paneKeySchema,
 	type SessionRef,
 	sessionRefSchema,
+	supportsOllama,
 	workspaceIdSchema,
 } from "shared/linked-devices";
 import {
@@ -137,6 +138,7 @@ export function createDesktopAgents(changed: () => void) {
 		}
 		const result = new Map<string, SessionRef>();
 		for (const ref of refs.values()) {
+			if (ref.provider === "ollama" && !supportsOllama()) continue;
 			const row = live.get(ref.key);
 			const binding = currentBinding(ref, row);
 			if (!binding) continue;
@@ -195,6 +197,8 @@ export function createDesktopAgents(changed: () => void) {
 	const opening = new Map<string, Promise<SessionRef>>();
 	async function open(input: unknown) {
 		const { workspaceId, provider, resumeKey } = openInput.parse(input);
+		if (provider === "ollama" && !supportsOllama())
+			throw new Error("This provider is unavailable on the host.");
 		const ref = resumeKey ? getSessions().get(resumeKey) : undefined;
 		if (
 			resumeKey &&
@@ -319,6 +323,7 @@ export function createDesktopAgents(changed: () => void) {
 			supportsSessionModes: true,
 			supportsPreviews: true,
 			supportsPreviewViewport: true,
+			supportsOllama: supportsOllama(),
 			sessions: [...getSessions().values()],
 		}),
 		incoming: () => [...awaitingLayout.values()],
